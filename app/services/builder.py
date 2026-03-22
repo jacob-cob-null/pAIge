@@ -37,48 +37,56 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
             
             # Handle text wrapping
             text = str(el.value or el.placeholder) # Fallback to placeholder if value empty
+            
             # Make sure we have a width to wrap against
             max_width = getattr(el, 'w', 0)
+            if max_width <= 0:
+                # Default max width leaves a 36pt right margin
+                max_width = filled_layout.width - el.x - 36
             
-            if max_width > 0:
-                words = text.split()
-                lines = []
-                current_line = ""
-                
-                for word in words:
-                    test_line = current_line + " " + word if current_line else word
-                    if c.stringWidth(test_line, resolved_font, el.size) <= max_width:
-                        current_line = test_line
-                    else:
-                        if current_line:
-                            lines.append(current_line)
-                        current_line = word
-                if current_line:
-                    lines.append(current_line)
-                
-                y_offset = el.y
-                for line in lines:
-                    c.drawString(el.x, y_offset, line)
-                    y_offset -= (el.size * 1.2) # Move down 1.2x font size for next line
-            else:
-                # Fallback if no valid width is provided
-                c.drawString(el.x, el.y, text)
+            words = text.split()
+            lines = []
+            current_line = ""
+            
+            for word in words:
+                test_line = current_line + " " + word if current_line else word
+                if c.stringWidth(test_line, resolved_font, el.size) <= max_width:
+                    current_line = test_line
+                else:
+                    if current_line:
+                        lines.append(current_line)
+                    current_line = word
+            if current_line:
+                lines.append(current_line)
+            
+            # Start at the top of the element box and move down
+            # y_offset should be the baseline of the first line
+            # Convert top-down el.y to bottom-up ReportLab y
+            y_offset = filled_layout.height - el.y - (el.size * 0.8)
+            
+            for line in lines:
+                c.drawString(el.x, y_offset, line)
+                y_offset -= (el.size * 1.2)
         elif el.type.lower() == "line":
             c.setStrokeColor(el_color)
-            c.line(el.x, el.y, el.x + el.w, el.y + el.h)
+            c.setLineWidth(el.h)
+            rl_y = filled_layout.height - el.y
+            c.line(el.x, rl_y, el.x + el.w, rl_y)
         elif el.type.lower() == "shape":
+            rl_y = filled_layout.height - el.y - el.h
             if el.fill:
                 c.setFillColor(el_color)
-                c.rect(el.x, el.y, el.w, el.h, stroke=0, fill=1)
+                c.rect(el.x, rl_y, el.w, el.h, stroke=0, fill=1)
             else:
                 c.setStrokeColor(el_color)
-                c.rect(el.x, el.y, el.w, el.h, stroke=1, fill=0)
+                c.rect(el.x, rl_y, el.w, el.h, stroke=1, fill=0)
         elif el.type.lower() == "image":
             # For images, we would handle paths, but for mock, draw a rect
+            rl_y = filled_layout.height - el.y - el.h
             c.setStrokeColor(el_color)
-            c.rect(el.x, el.y, el.w, el.h, stroke=1, fill=0)
+            c.rect(el.x, rl_y, el.w, el.h, stroke=1, fill=0)
             c.setFillColor(el_color)
-            c.drawString(el.x + 5, el.y + el.h/2, "[IMAGE PLACEHOLDER]")
+            c.drawString(el.x + 5, rl_y + el.h/2, "[IMAGE PLACEHOLDER]")
             
     c.showPage()
     c.save()

@@ -7,6 +7,7 @@ from app.llm.client import get_llm
 from app.config import settings
 from app.utils.helpers import parse_json_safely
 
+from app.llm.prompts import FILLER_PROMPT
 fake = Faker()
 logger = logging.getLogger(__name__)
 
@@ -72,35 +73,26 @@ def generate_field_bank(prompt: str = "") -> dict:
 def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLabLayout:
     """
     Stage 4: LLM Content Filler / Placeholder Resolution
-    Uses a cheap LLM call to resolve content_placeholders into final strings
-    using the provided field_bank as the ONLY source of truth.
     """
-    provider = settings.SYNTHESIZER_PROVIDER
-    model = settings.SYNTHESIZER_MODEL
-    llm = get_llm(mode="online", provider=provider, model=model)
-
     placeholders = [el.placeholder for el in layout.elements if el.placeholder]
     if not placeholders:
         return layout
 
-    prompt = f"""
-    You are a Content Filler. Given a 'Field Bank' of real data and a list of 'Placeholders' from a document layout, 
-    your job is to resolve each placeholder into a final, formatted string.
-    
+    prompt = f"""{FILLER_PROMPT}
+
     ### FIELD BANK:
     {json.dumps(field_bank, indent=2)}
     
     ### PLACEHOLDERS:
     {placeholders}
-    
-    ### RULES:
-    1. ONLY use data from the Field Bank.
-    2. Format the data appropriately for the placeholder description (e.g. combine fields if necessary).
-    3. Return ONLY a valid JSON object mapping each placeholder to its resolved string value.
     """
     
     resolved_data = {}
     try:
+        provider = settings.SYNTHESIZER_PROVIDER
+        model = settings.SYNTHESIZER_MODEL
+        llm = get_llm(mode="online", provider=provider, model=model)
+        
         response = llm.invoke(prompt)
         resolved_data = parse_json_safely(response.content)
         if not resolved_data:
