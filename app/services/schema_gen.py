@@ -22,7 +22,8 @@ def clean_json_response(response: str) -> str:
 def generate_schema(
     prompt: str = None, 
     reference_image=None, 
-    mode: str = "online"
+    mode: str = "online",
+    field_bank: dict = None
 ) -> DocumentManifest:
     provider = settings.ARCHITECT_PROVIDER
     model = settings.ARCHITECT_MODEL
@@ -30,8 +31,14 @@ def generate_schema(
     if not prompt and not reference_image:
         raise ValueError("Must provide prompt or reference_image")
         
-    raw_response = query_model(Persona.ARCHITECT, mode, prompt, reference_image, provider=provider, model=model)
+    # Inject Field Bank as a locked constraint for the Architect
+    architect_input = prompt or "Generate layout"
+    if field_bank:
+        architect_input = f"User Request: {prompt}\n\nFIELD BANK (LOCKED DATA):\n{json.dumps(field_bank, indent=2)}"
+
+    raw_response = query_model(Persona.ARCHITECT, mode, architect_input, reference_image, provider=provider, model=model)
     raw_response = clean_json_response(raw_response)
+
     
     current_json = raw_response
     for attempt in range(settings.MAX_AUDITOR_RETRIES + 1):

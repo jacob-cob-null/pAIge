@@ -35,31 +35,25 @@ import json
 
 @app.post("/generate", response_model=GenerateResponse)
 async def generate_document(
-    prompt: Optional[str] = Form(None),
-    mode: str = Form("online"),
-    file_path: str = Form(...),
-    apply_filter: bool = Form(False),
-    count: int = Form(1),
-    variability: float = Form(0.5, description="Variability range for filters (0.0=Static, 1.0=Full Random)"),
-    filter_config: Optional[str] = Form(None, description="JSON string of filters, e.g. {\"WaterMark\": 0.5}"),
+    request: GenerateRequest,
+    session: Session = Depends(get_session)
 ):
-    parsed_config = None
-    if filter_config:
-        try:
-            # Safely replace single quotes with double quotes if users type them by habit
-            parsed_config = json.loads(filter_config.replace("'", '"'))
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="filter_config must be a valid JSON string")
-
+    """
+    Main generation endpoint. Supports full Data-First pipeline via JSON body.
+    """
+    # variability is not in GenerateRequest currently, let's add it if needed or use default
+    # Looking back at main.py, it was a Form field. Let's ensure it's handled.
+    
     result = orchestrate_generation(
-        prompt=prompt,
-        mode=mode,
-        file_path=file_path,
-        apply_filter=apply_filter,
-        filter_config=parsed_config,
-        variability=variability,
-        count=count,
-        manifest=None
+        prompt=request.prompt,
+        mode=request.mode,
+        file_path=request.file_path,
+        apply_filter=request.apply_filter,
+        filter_config=request.filter_config,
+        variability=request.variability,
+        count=request.count,
+        manifest=request.manifest,
+        field_bank=request.field_bank
     )
     
     return GenerateResponse(file_paths=result["file_paths"], manifest_id=result["manifest_id"])

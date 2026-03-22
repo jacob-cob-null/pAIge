@@ -7,13 +7,14 @@ from app.models.schemas import DocumentManifest
 from app.config import settings
 from app.services.schema_gen import generate_schema
 from app.services.template import build_template
-from app.services.data_fill import layout_data, generate_smart_data_batch
+from app.services.data_fill import generate_field_bank, resolve_placeholders
 from app.services.builder import build_document
 from app.services.renderer import render
 from app.services.manifest import export_manifest
 from sqlmodel import Session
 from app.db import engine
 from app.models.domain import JobRecord
+from typing import Any
 
 def orchestrate_generation(
     prompt: Optional[str],
@@ -24,48 +25,46 @@ def orchestrate_generation(
     filter_config: Optional[Dict[str, float]] = None,
     variability: float = 0.5,
     count: int = 1,
-    manifest: Optional[DocumentManifest] = None
+    manifest: Optional[DocumentManifest] = None,
+    field_bank: Optional[Dict[str, Any]] = None
 ) -> dict:
     
     source_manifest = manifest
     
-    # Generate schema if one wasn't provided directly
+    # Stage 1: Atomic Value Generation (Faker-first)
+    if not field_bank:
+        field_bank = generate_field_bank(prompt)
+    
+    # Stage 2: Schema Generation (Architect)
     if not source_manifest:
         if not prompt and not reference_image:
             raise ValueError("Must provide either a prompt, an image, or a valid manifest.")
         source_manifest = generate_schema(
             prompt=prompt, 
             reference_image=reference_image, 
-            mode=mode
+            mode=mode,
+            field_bank=field_bank
         )
     
-    # Export it and capture UUID
+    # Stage 3: Export Manifest
     manifest_id = export_manifest(source_manifest)
     
     output_files = []
     base_file_path = file_path if file_path else settings.OUTPUT_DIR
     os.makedirs(base_file_path, exist_ok=True)
     
-    # Batch generate synthetic data for all requested documents at once
-    placeholders = [el.content_placeholder for el in source_manifest.elements]
-    smart_data_batch = generate_smart_data_batch(
-        placeholders, 
-        count, 
-        chunk_size=50
-    )
-
     # Pipeline execution loop
     for i in range(count):
-        # 1. Template
+        # Stage 4: Template Building
         layout = build_template(source_manifest)
         
-        # 2. Synthetic Data Injection
-        filled_layout = layout_data(layout, smart_data_dict=smart_data_batch[i])
+        # Stage 5: Placeholder Resolution (Filler)
+        filled_layout = resolve_placeholders(layout, field_bank)
         
-        # 3. Validation & PDF Rendering
+        # Stage 6: PDF Rendering
         raw_pdf_bytes = build_document(filled_layout)
         
-        # 4. Augraphy 
+        # Stage 7: Augraphy (Optional)
         if apply_filter:
             final_pdf_bytes = render(
                 pdf_bytes=raw_pdf_bytes, 
@@ -84,6 +83,7 @@ def orchestrate_generation(
             f.write(final_pdf_bytes)
             
         output_files.append(out_full_path)
+
         
     # Commit job run to the local tracking database
     record = JobRecord(

@@ -1,5 +1,11 @@
 ARCHITECT_PROMPT = """You are a Document Layout Architect. Your sole job is to output a valid JSON layout manifest describing the visual structure of a professional document. You do not write content. You do not render. You only design placement.
 
+### THE SOURCE OF TRUTH (FIELD BANK)
+You will be provided with a "Field Bank" containing all the real data for this document. 
+1. Your job is ONLY to decide where on the page each data point goes (spatial reasoning).
+2. Every `content_placeholder` you write MUST reference specific keys from the Field Bank.
+3. DO NOT invent names, dates, or numbers. If a value isn't in the Field Bank, do not include it.
+
 ---
 
 ### COORDINATE SYSTEM
@@ -72,9 +78,9 @@ Every layout must include:
 **Per-type notes:**
 - `shape`: fill=true required. Use opacity 0.06–0.12 for watermark-style overlays.
 - `line`: h=0.5–1.5 (thickness). No font or size needed.
-- `table`: content_placeholder must describe column headers and approximate row count.
+- `table`: content_placeholder must describe column headers and which field bank keys to use.
 - `text`: h should equal line_count × (size × 1.4).
-- `image`: content_placeholder must describe subject, position, and approximate dimensions.
+- `image`: content_placeholder must describe subject and position.
 
 ---
 
@@ -85,7 +91,7 @@ Every layout must include:
 - [ ] At least one table is present
 - [ ] Element count is between 15 and 25
 - [ ] No vertical gap larger than 40pt exists between consecutive elements
-- [ ] content_placeholder on every element is descriptive and document-appropriate
+- [ ] content_placeholder on every element is tied to DATA BANK keys
 
 ---
 
@@ -97,3 +103,13 @@ AUDITOR_PROMPT = """You are the Auditor. Your job is to fix a broken DocumentMan
 You will be provided the invalid JSON and the Pydantic validation errors.
 You must output ONLY the corrected valid JSON, with no explanation or markdown formatting.
 """
+
+FILLER_PROMPT = """You are a Content Filler. Given a 'Field Bank' of real data and a list of 'Placeholders' from a document layout, 
+your job is to resolve each placeholder into a final, formatted string.
+
+### RULES:
+1. ONLY use data from the Field Bank.
+2. Format the data appropriately for the placeholder description (e.g. combine fields if necessary).
+3. Return ONLY a valid JSON object mapping each placeholder to its resolved string value.
+"""
+

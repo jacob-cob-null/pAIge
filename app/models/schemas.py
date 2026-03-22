@@ -31,8 +31,10 @@ class GenerateRequest(BaseModel):
     file_path: str = Field(..., description="Local base path to save generated documents")
     apply_filter: bool = Field(False, description="Apply Augraphy distortions")
     filter_config: Optional[Dict[str, float]] = Field(None, description="Augraphy filters -> intensity map")
+    variability: float = Field(0.5, description="Variability range for filters (0.0=Static, 1.0=Full Random)")
     count: int = Field(1, description="Number of variants to generate")
     manifest: Optional[DocumentManifest] = None
+    field_bank: Optional[Dict[str, Any]] = None
 
 class GenerateResponse(BaseModel):
     file_paths: List[str]
