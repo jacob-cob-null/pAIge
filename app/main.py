@@ -3,10 +3,11 @@ from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
 from typing import Optional, List
 from sqlmodel import Session, select
 
-from app.models.schemas import GenerateResponse, DocumentManifest
+from app.models.schemas import GenerateResponse, DocumentManifest, GenerateRequest
 from app.models.domain import JobRecord
 from app.services.pipeline import orchestrate_generation
 from app.db import create_db_and_tables, get_session
+from app.utils.errors import SchemaGenerationError
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,8 +32,6 @@ def read_manifest(id: str, session: Session = Depends(get_session)):
 def health_check():
     return {"status": "ok"}
 
-import json
-
 @app.post("/generate", response_model=GenerateResponse)
 async def generate_document(
     request: GenerateRequest,
@@ -41,19 +40,22 @@ async def generate_document(
     """
     Main generation endpoint. Supports full Data-First pipeline via JSON body.
     """
-    # variability is not in GenerateRequest currently, let's add it if needed or use default
-    # Looking back at main.py, it was a Form field. Let's ensure it's handled.
-    
-    result = orchestrate_generation(
-        prompt=request.prompt,
-        mode=request.mode,
-        file_path=request.file_path,
-        apply_filter=request.apply_filter,
-        filter_config=request.filter_config,
-        variability=request.variability,
-        count=request.count,
-        manifest=request.manifest,
-        field_bank=request.field_bank
-    )
-    
-    return GenerateResponse(file_paths=result["file_paths"], manifest_id=result["manifest_id"])
+    try:
+        result = orchestrate_generation(
+            prompt=request.prompt,
+            mode=request.mode,
+            file_path=request.file_path,
+            apply_filter=request.apply_filter,
+            filter_config=request.filter_config,
+            variability=request.variability,
+            count=request.count,
+            manifest=request.manifest,
+            field_bank=request.field_bank
+        )
+        return GenerateResponse(file_paths=result["file_paths"], manifest_id=result["manifest_id"])
+    except SchemaGenerationError as e:
+        raise HTTPException(status_code=422, detail=f"LLM Schema Generation failed: {str(e)}")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")

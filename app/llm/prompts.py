@@ -81,6 +81,7 @@ Every layout must include:
 - `table`: content_placeholder must describe column headers and which field bank keys to use.
 - `text`: h should equal line_count × (size × 1.4).
 - `image`: content_placeholder must describe subject and position.
+- `filters`: (If requested) ONLY use these valid Augraphy filters: ["InkBleed", "DirtyRollers", "Folding", "WaterMark", "Scribbles", "LightingGradient", "Faxify", "Markup", "BindingsAndFasteners", "BadPhotoCopy", "Gamma", "Geometric", "NoiseTexturize", "BrightnessTexturize"].
 
 ---
 

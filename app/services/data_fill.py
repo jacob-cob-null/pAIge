@@ -1,12 +1,14 @@
+import json
+import logging
+import time
 from faker import Faker
 from app.services.template import ReportLabLayout
-
-fake = Faker()
-
-import json
 from app.llm.client import get_llm
 from app.config import settings
-import time
+from app.utils.helpers import parse_json_safely
+
+fake = Faker()
+logger = logging.getLogger(__name__)
 
 def generate_field_bank(prompt: str = "") -> dict:
     """
@@ -67,7 +69,6 @@ def generate_field_bank(prompt: str = "") -> dict:
         
     return bank
 
-
 def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLabLayout:
     """
     Stage 4: LLM Content Filler / Placeholder Resolution
@@ -101,15 +102,11 @@ def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLab
     resolved_data = {}
     try:
         response = llm.invoke(prompt)
-        text = response.content.strip()
-        if text.startswith("```json"):
-            text = text[7:-3]
-        elif text.startswith("```"):
-            text = text[3:-3]
-        
-        resolved_data = json.loads(text.strip(" \n`"))
+        resolved_data = parse_json_safely(response.content)
+        if not resolved_data:
+            logger.warning("Placeholder resolution returned empty or invalid JSON")
     except Exception as e:
-        print(f"Placeholder resolution failed: {e}")
+        logger.error(f"Placeholder resolution failed: {e}")
     
     # Apply resolved data or use fallback mapping
     for el in layout.elements:
@@ -135,4 +132,3 @@ def layout_data(layout: ReportLabLayout, smart_data_dict: dict = None) -> Report
             if el.placeholder in smart_data_dict:
                 el.value = str(smart_data_dict[el.placeholder])
     return layout
-

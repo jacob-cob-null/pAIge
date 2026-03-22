@@ -66,9 +66,11 @@ def orchestrate_generation(
         
         # Stage 7: Augraphy (Optional)
         if apply_filter:
+            # Handle both dict and FilterConfig object
+            actual_filters = filter_config.filters if hasattr(filter_config, 'filters') else (filter_config or {"DirtyRollers": 0.3})
             final_pdf_bytes = render(
                 pdf_bytes=raw_pdf_bytes, 
-                filter_config=filter_config or {"DirtyRollers": 0.3}, # default filter
+                filter_config=actual_filters,
                 variability=variability,
                 dpi=settings.DEFAULT_DPI
             )

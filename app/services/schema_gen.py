@@ -3,21 +3,13 @@ import logging
 from pydantic import ValidationError
 from app.models.schemas import DocumentManifest
 from app.utils.errors import SchemaGenerationError
+from app.utils.helpers import clean_json_response
 from app.llm.client import query_model, Persona
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-def clean_json_response(response: str) -> str:
-    """Remove markdown code blocks if present."""
-    response = response.strip()
-    if response.startswith("```json"):
-        response = response[7:]
-    if response.startswith("```"):
-        response = response[3:]
-    if response.endswith("```"):
-        response = response[:-3]
-    return response.strip()
+# Removed local clean_json_response, now using app.utils.helpers.clean_json_response
 
 def generate_schema(
     prompt: str = None, 
