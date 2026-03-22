@@ -1,0 +1,39 @@
+from app.models.schemas import DocumentManifest
+
+class LayoutElement:
+    def __init__(self, type_: str, x: float, y: float, w: float, h: float, font: str, size: int, style: str, placeholder: str):
+        self.type = type_
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+        self.font = font
+        self.size = size
+        self.style = style
+        self.placeholder = placeholder
+        self.value = ""
+
+class ReportLabLayout:
+    def __init__(self, width: float, height: float, elements: list[LayoutElement]):
+        self.width = width
+        self.height = height
+        self.elements = elements
+
+def build_template(manifest: DocumentManifest) -> ReportLabLayout:
+    """
+    Translates manifest elements into layout objects.
+    """
+    elements = []
+    for el in manifest.elements:
+        elements.append(LayoutElement(
+            type_=el.type,
+            x=el.x,
+            y=el.y,
+            w=el.w,
+            h=el.h,
+            font=el.font or "Helvetica",
+            size=el.size or 12,
+            style=el.style,
+            placeholder=el.content_placeholder
+        ))
+    return ReportLabLayout(manifest.dimensions.width, manifest.dimensions.height, elements)
