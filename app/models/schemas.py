@@ -1,0 +1,37 @@
+from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Any
+
+class DocumentElement(BaseModel):
+    type: str = Field(..., description="Type of element: text, table, image, line, shape")
+    x: float = Field(..., description="X coordinate position")
+    y: float = Field(..., description="Y coordinate position")
+    w: float = Field(..., description="Width of the element")
+    h: float = Field(..., description="Height of the element")
+    font: Optional[str] = Field("Helvetica", description="Font family")
+    size: Optional[int] = Field(12, description="Font size")
+    style: Optional[str] = Field(None, description="Additional style information (e.g., bold, italic)")
+    content_placeholder: str = Field(..., description="Placeholder data type or description (e.g. 'invoice_number')")
+
+class PageDimensions(BaseModel):
+    width: float = Field(595.27, description="Page width in points (default A4)")
+    height: float = Field(841.89, description="Page height in points (default A4)")
+    units: str = Field("pt", description="Measurement units")
+
+class DocumentManifest(BaseModel):
+    dimensions: PageDimensions
+    elements: List[DocumentElement]
+
+class GenerateRequest(BaseModel):
+    prompt: Optional[str] = None
+    # 'reference_image' is typically handled via UploadFile in FastAPI Form fields,
+    # so we keep it out of the pure JSON body schema, but it represents the structure.
+    mode: str = Field("online", description="LLM mode: 'online' or 'offline'")
+    file_path: str = Field(..., description="Local base path to save generated documents")
+    apply_filter: bool = Field(False, description="Apply Augraphy distortions")
+    filter_config: Optional[Dict[str, float]] = Field(None, description="Augraphy filters -> intensity map")
+    count: int = Field(1, description="Number of variants to generate")
+    manifest: Optional[DocumentManifest] = None
+
+class GenerateResponse(BaseModel):
+    file_paths: List[str]
+    manifest_id: str
