@@ -22,6 +22,7 @@ def orchestrate_generation(
     file_path: str = None,
     apply_filter: bool = False,
     filter_config: Optional[Dict[str, float]] = None,
+    variability: float = 0.5,
     count: int = 1,
     manifest: Optional[DocumentManifest] = None
 ) -> dict:
@@ -69,6 +70,7 @@ def orchestrate_generation(
             final_pdf_bytes = render(
                 pdf_bytes=raw_pdf_bytes, 
                 filter_config=filter_config or {"DirtyRollers": 0.3}, # default filter
+                variability=variability,
                 dpi=settings.DEFAULT_DPI
             )
         else:

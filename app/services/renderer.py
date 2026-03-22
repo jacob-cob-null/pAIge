@@ -1,5 +1,6 @@
 import io
 from typing import Dict, Any
+import random
 
 try:
     from pdf2image import convert_from_bytes
@@ -12,7 +13,7 @@ except ImportError:
 
 from app.config import settings
 
-def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]) -> "Image.Image":
+def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float], variability: float = 0.5) -> "Image.Image":
     """
     Applies Augraphy augmentations to a PIL Image based on the provided configuration.
     Converts between PIL (RGB) and OpenCV (BGR) formats internally.
@@ -26,9 +27,11 @@ def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]
         if hasattr(augraphy, filter_name):
             aug_class = getattr(augraphy, filter_name)
             try:
-                # Set p=1.0 so if the user asks for a filter, it ALWAYS physically applies.
-                # In Augraphy, 'p' is probability of execution, not depth/strength!
-                aug_instance = aug_class(p=1.0)
+                # Randomize execution probability scaled by the 'variability' parameter
+                max_intensity = max(0.01, min(1.0, float(intensity)))
+                lower_bound = max_intensity * (1.0 - variability)
+                variation_p = random.uniform(lower_bound, max_intensity)
+                aug_instance = aug_class(p=variation_p)
                 augmentations.append(aug_instance)
             except Exception:
                 pass
@@ -54,7 +57,7 @@ def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]
 
     return image
 
-def render(pdf_bytes: bytes, filter_config: Dict[str, float], dpi: int = None) -> bytes:
+def render(pdf_bytes: bytes, filter_config: Dict[str, float], variability: float = 0.5, dpi: int = None) -> bytes:
     """
     Rasterizes a PDF into images, applies Augraphy augmentations, and re-compiles to PDF bytes
     to simulate physical printing and scanning distortions.
@@ -68,7 +71,7 @@ def render(pdf_bytes: bytes, filter_config: Dict[str, float], dpi: int = None) -
     if not images:
         return pdf_bytes
         
-    processed_images = [apply_augraphy_filters(img, filter_config) for img in images]
+    processed_images = [apply_augraphy_filters(img, filter_config, variability) for img in images]
     
     output = io.BytesIO()
     processed_images[0].save(

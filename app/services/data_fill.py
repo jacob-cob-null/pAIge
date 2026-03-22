@@ -22,6 +22,26 @@ def generate_smart_data_batch(
     if not placeholders:
         return [{}] * total_count
 
+    # Define standard keywords that Faker can handle well locally
+    faker_keywords = [
+        "name", "date", "address", "location", "amount", "price", 
+        "total", "currency", "number", "id", "company", "phone", "email"
+    ]
+    
+    # Filter out placeholders that match Faker keywords
+    complex_placeholders = []
+    for ph in placeholders:
+        ph_lower = ph.lower()
+        if not any(k in ph_lower for k in faker_keywords):
+            complex_placeholders.append(ph)
+
+    # If all placeholders can be handled by Faker locally, skip the LLM call entirely!
+    if not complex_placeholders:
+        print(f"Skipping LLM: All {len(placeholders)} placeholders can be mapped locally.")
+        return [{}] * total_count
+        
+    print(f"Routing {len(complex_placeholders)}/{len(placeholders)} complex placeholders to LLM.")
+
     llm = get_llm(mode="online", provider=provider, model=model)
     master_data_list = []
     remaining = total_count
@@ -34,7 +54,7 @@ def generate_smart_data_batch(
             generate {current_chunk} distinct sets of highly realistic, contextually appropriate text for a professional document.
             Return ONLY a valid JSON ARRAY containing exactly {current_chunk} dictionaries.
             Each dictionary must map each placeholder to its generated string value.
-            Placeholders: {placeholders}
+            Placeholders: {complex_placeholders}
             """
             response = llm.invoke(prompt)
             text = response.content.strip()

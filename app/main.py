@@ -40,6 +40,7 @@ async def generate_document(
     file_path: str = Form(...),
     apply_filter: bool = Form(False),
     count: int = Form(1),
+    variability: float = Form(0.5, description="Variability range for filters (0.0=Static, 1.0=Full Random)"),
     filter_config: Optional[str] = Form(None, description="JSON string of filters, e.g. {\"WaterMark\": 0.5}"),
 ):
     parsed_config = None
@@ -56,6 +57,7 @@ async def generate_document(
         file_path=file_path,
         apply_filter=apply_filter,
         filter_config=parsed_config,
+        variability=variability,
         count=count,
         manifest=None
     )

@@ -10,6 +10,8 @@ class DocumentElement(BaseModel):
     font: Optional[str] = Field("Helvetica", description="Font family")
     size: Optional[int] = Field(12, description="Font size")
     style: Optional[str] = Field(None, description="Additional style information (e.g., bold, italic)")
+    color: str = Field("#000000", description="Hex color code (e.g., #FF5733)")
+    fill: bool = Field(False, description="Whether to fill a shape or box")
     content_placeholder: str = Field(..., description="Placeholder data type or description (e.g. 'invoice_number')")
 
 class PageDimensions(BaseModel):

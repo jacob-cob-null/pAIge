@@ -1,7 +1,7 @@
 from app.models.schemas import DocumentManifest
 
 class LayoutElement:
-    def __init__(self, type_: str, x: float, y: float, w: float, h: float, font: str, size: int, style: str, placeholder: str):
+    def __init__(self, type_: str, x: float, y: float, w: float, h: float, font: str, size: int, style: str, color: str, fill: bool, placeholder: str):
         self.type = type_
         self.x = x
         self.y = y
@@ -10,6 +10,8 @@ class LayoutElement:
         self.font = font
         self.size = size
         self.style = style
+        self.color = color
+        self.fill = fill
         self.placeholder = placeholder
         self.value = ""
 
@@ -35,6 +37,8 @@ def build_template(manifest: DocumentManifest) -> ReportLabLayout:
             font=el.font or "Helvetica",
             size=el.size or 12,
             style=el.style,
+            color=el.color or "#000000",
+            fill=el.fill or False,
             placeholder=el.content_placeholder
         ))
     return ReportLabLayout(manifest.dimensions.width, manifest.dimensions.height, elements)
