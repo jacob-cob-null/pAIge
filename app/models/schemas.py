@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
+from app.models.filters import FilterConfig
 
 class DocumentElement(BaseModel):
     type: str = Field(..., description="Type of element: text, table, image, line, shape")
@@ -30,9 +31,11 @@ class GenerateRequest(BaseModel):
     mode: str = Field("online", description="LLM mode: 'online' or 'offline'")
     file_path: str = Field(..., description="Local base path to save generated documents")
     apply_filter: bool = Field(False, description="Apply Augraphy distortions")
-    filter_config: Optional[Dict[str, float]] = Field(None, description="Augraphy filters -> intensity map")
+    filter_config: Optional[FilterConfig] = Field(None, description="Augraphy filters -> intensity map")
+    variability: float = Field(0.5, description="Variability range for filters (0.0=Static, 1.0=Full Random)")
     count: int = Field(1, description="Number of variants to generate")
     manifest: Optional[DocumentManifest] = None
+    field_bank: Optional[Dict[str, Any]] = None
 
 class GenerateResponse(BaseModel):
     file_paths: List[str]

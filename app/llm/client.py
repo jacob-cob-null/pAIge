@@ -6,12 +6,12 @@ from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
 
 from app.config import settings
-from app.llm.prompts import ARCHITECT_PROMPT, AUDITOR_PROMPT
+from app.llm.prompts import ARCHITECT_PROMPT, AUDITOR_PROMPT, FILLER_PROMPT
 
 class Persona(Enum):
     ARCHITECT = "architect"
     AUDITOR = "auditor"
-    DATA_SYNTH = "data_synth"
+    FILLER = "filler"
 
 def get_llm(mode: str = "online", provider: str = None, model: Optional[str] = None):
     provider = provider or settings.ARCHITECT_PROVIDER
@@ -48,12 +48,15 @@ def query_model(
         sys_prompt = ARCHITECT_PROMPT
     elif persona == Persona.AUDITOR:
         sys_prompt = AUDITOR_PROMPT
+    elif persona == Persona.FILLER:
+        sys_prompt = FILLER_PROMPT
     else:
         sys_prompt = "You are a helpful AI."
 
     llm = get_llm(mode, provider, model)
     
     content = [{"type": "text", "text": text_input or "Generate"}]
+
     
     messages = [
         SystemMessage(content=sys_prompt),

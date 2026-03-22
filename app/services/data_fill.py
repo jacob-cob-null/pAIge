@@ -1,121 +1,126 @@
+import json
+import logging
+import time
 from faker import Faker
 from app.services.template import ReportLabLayout
-
-fake = Faker()
-
-import json
 from app.llm.client import get_llm
 from app.config import settings
-import time
+from app.utils.helpers import parse_json_safely
 
-def generate_smart_data_batch(
-    placeholders: list, 
-    total_count: int, 
-    chunk_size: int = 50
-) -> list:
-    provider = settings.SYNTHESIZER_PROVIDER
-    model = settings.SYNTHESIZER_MODEL
+from app.llm.prompts import FILLER_PROMPT
+fake = Faker()
+logger = logging.getLogger(__name__)
 
+def generate_field_bank(prompt: str = "") -> dict:
     """
-    Calls the LLM in chunks to generate `total_count` dictionaries mapping placeholders to realistic data.
+    Stage 1: Atomic Value Generation
+    Uses Faker to generate a comprehensive set of statistically correct data points
+    required for the specific document type, inferred from the prompt.
     """
-    if not placeholders:
-        return [{}] * total_count
+    prompt_lower = prompt.lower()
+    doc_type = "general"
+    if "medical" in prompt_lower or "health" in prompt_lower or "patient" in prompt_lower:
+        doc_type = "medical"
+    elif "bank" in prompt_lower or "statement" in prompt_lower or "financial" in prompt_lower:
+        doc_type = "financial"
+    elif "invoice" in prompt_lower or "bill" in prompt_lower:
+        doc_type = "invoice"
 
-    # Define standard keywords that Faker can handle well locally
-    faker_keywords = [
-        "name", "date", "address", "location", "amount", "price", 
-        "total", "currency", "number", "id", "company", "phone", "email"
-    ]
+    bank = {
+        "document_type": doc_type,
+        "document_id": f"DOC-{fake.random_number(digits=8)}",
+        "issue_date": fake.date_this_year().strftime("%m/%d/%Y"),
+        "company_name": fake.company(),
+        "company_address": fake.address().replace('\n', ', '),
+        "company_phone": fake.phone_number(),
+        "company_email": fake.company_email(),
+        "person_name": fake.name(),
+        "person_address": fake.address().replace('\n', ', '),
+        "person_phone": fake.phone_number(),
+        "person_email": fake.email(),
+        "currency": "$",
+        "total_amount": f"{fake.pyfloat(left_digits=3, right_digits=2, positive=True):.2f}",
+    }
     
-    # Filter out placeholders that match Faker keywords
-    complex_placeholders = []
-    for ph in placeholders:
-        ph_lower = ph.lower()
-        if not any(k in ph_lower for k in faker_keywords):
-            complex_placeholders.append(ph)
-
-    # If all placeholders can be handled by Faker locally, skip the LLM call entirely!
-    if not complex_placeholders:
-        print(f"Skipping LLM: All {len(placeholders)} placeholders can be mapped locally.")
-        return [{}] * total_count
+    # Add domain-specific fields
+    if doc_type == "medical":
+        bank.update({
+            "npi_number": str(fake.random_number(digits=10, fix_len=True)),
+            "patient_name": bank["person_name"],
+            "patient_dob": fake.date_of_birth(minimum_age=18, maximum_age=90).strftime("%m/%d/%Y"),
+            "insurance_id": f"INS-{fake.random_number(digits=9, fix_len=True)}",
+            "provider_name": bank["company_name"] + " Medical Group",
+            "diagnosis_code": f"ICD-10-{fake.bothify(text='??.##')}",
+            "procedure_code": f"CPT-{fake.random_number(digits=5, fix_len=True)}",
+        })
+    elif doc_type == "financial":
+        bank.update({
+            "account_number": str(fake.random_number(digits=12, fix_len=True)),
+            "routing_number": str(fake.random_number(digits=9, fix_len=True)),
+            "opening_balance": f"{fake.pyfloat(left_digits=4, right_digits=2, positive=True):.2f}",
+            "closing_balance": f"{fake.pyfloat(left_digits=4, right_digits=2, positive=True):.2f}",
+            "bank_branch": fake.city() + " Main Branch",
+        })
+    elif doc_type == "invoice":
+        bank.update({
+            "invoice_number": f"INV-{fake.random_number(digits=6)}",
+            "due_date": fake.date_this_month().strftime("%m/%d/%Y"),
+            "tax_amount": f"{fake.pyfloat(left_digits=2, right_digits=2, positive=True):.2f}",
+        })
         
-    print(f"Routing {len(complex_placeholders)}/{len(placeholders)} complex placeholders to LLM.")
+    return bank
 
-    llm = get_llm(mode="online", provider=provider, model=model)
-    master_data_list = []
-    remaining = total_count
+def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLabLayout:
+    """
+    Stage 4: LLM Content Filler / Placeholder Resolution
+    """
+    placeholders = [el.placeholder for el in layout.elements if el.placeholder]
+    if not placeholders:
+        return layout
 
-    while remaining > 0:
-        current_chunk = min(remaining, chunk_size)
-        try:
-            prompt = f"""
-            You are a synthetic data generator. Given these document placeholders, 
-            generate {current_chunk} distinct sets of highly realistic, contextually appropriate text for a professional document.
-            Return ONLY a valid JSON ARRAY containing exactly {current_chunk} dictionaries.
-            Each dictionary must map each placeholder to its generated string value.
-            Placeholders: {complex_placeholders}
-            """
-            response = llm.invoke(prompt)
-            text = response.content.strip()
-            if text.startswith("```json"):
-                text = text[7:-3]
-            elif text.startswith("```"):
-                text = text[3:-3]
-            
-            chunk_data = json.loads(text.strip(" \n`"))
-            if isinstance(chunk_data, list):
-                if len(chunk_data) >= current_chunk:
-                    master_data_list.extend(chunk_data[:current_chunk])
-                else:
-                    master_data_list.extend(chunk_data)
-                    master_data_list.extend([{}] * (current_chunk - len(chunk_data)))
-            else:
-                master_data_list.extend([{}] * current_chunk)
-                
-            if remaining > current_chunk:
-                time.sleep(2) # Rate limit cooling timeout
-                
-        except Exception as e:
-            print(f"LLM Data Synth batch failed: {e}")
-            master_data_list.extend([{}] * current_chunk)
-            
-        remaining -= current_chunk
+    prompt = f"""{FILLER_PROMPT}
+
+    ### FIELD BANK:
+    {json.dumps(field_bank, indent=2)}
+    
+    ### PLACEHOLDERS:
+    {placeholders}
+    """
+    
+    resolved_data = {}
+    try:
+        provider = settings.SYNTHESIZER_PROVIDER
+        model = settings.SYNTHESIZER_MODEL
+        llm = get_llm(mode="online", provider=provider, model=model)
         
-    return master_data_list[:total_count]
+        response = llm.invoke(prompt)
+        resolved_data = parse_json_safely(response.content)
+        if not resolved_data:
+            logger.warning("Placeholder resolution returned empty or invalid JSON")
+    except Exception as e:
+        logger.error(f"Placeholder resolution failed: {e}")
+    
+    # Apply resolved data or use fallback mapping
+    for el in layout.elements:
+        if el.placeholder in resolved_data:
+            el.value = str(resolved_data[el.placeholder])
+        else:
+            # Fallback to direct mapping from field_bank
+            ph_lower = el.placeholder.lower() if el.placeholder else ""
+            for key, val in field_bank.items():
+                if key.lower() in ph_lower:
+                    el.value = str(val)
+                    break
+    
+    return layout
 
 def layout_data(layout: ReportLabLayout, smart_data_dict: dict = None) -> ReportLabLayout:
     """
-    Populates layout placeholders with smart mock data, falling back to Faker if needed.
+    Deprecated: Use resolve_placeholders instead.
+    Maintained for temporary compatibility during refactor.
     """
-    if smart_data_dict is None:
-        smart_data_dict = {}
-
-    for el in layout.elements:
-        ph_exact = el.placeholder
-        ph = el.placeholder.lower()
-        
-        if ph_exact in smart_data_dict:
-            el.value = str(smart_data_dict[ph_exact])
-        elif "name" in ph:
-            el.value = fake.name()
-        elif "date" in ph:
-            el.value = fake.date()
-        elif "address" in ph or "location" in ph:
-            el.value = fake.address().replace('\n', ', ')
-        elif "amount" in ph or "price" in ph or "total" in ph or "currency" in ph:
-            el.value = f"${fake.pyfloat(left_digits=3, right_digits=2, positive=True)}"
-        elif "number" in ph or "id" in ph:
-            el.value = str(fake.random_number(digits=6))
-        elif "company" in ph:
-            el.value = fake.company()
-        elif "phone" in ph:
-            el.value = fake.phone_number()
-        elif "email" in ph:
-            el.value = fake.email()
-        elif "text" in ph or "desc" in ph:
-            el.value = fake.sentence()
-        else:
-            el.value = fake.word()
-            
+    if smart_data_dict:
+        for el in layout.elements:
+            if el.placeholder in smart_data_dict:
+                el.value = str(smart_data_dict[el.placeholder])
     return layout
