@@ -7,8 +7,16 @@ class Settings(BaseSettings):
     CEREBRAS_API_KEY: str = os.getenv("CEREBRAS_API_KEY", "")
     
     # Defaults
-    DEFAULT_LLM_MODE: str = "online" # "online" (Gemini) or "offline" (LangChain local)
-    DEFAULT_PROVIDER: str = "groq"
+    DEFAULT_LLM_MODE: str = "online" 
+    
+    # Role: Architect (Parsing & Layout)
+    ARCHITECT_PROVIDER: str = "groq"
+    ARCHITECT_MODEL: str = "llama-3.3-70b-versatile"
+
+    # Role: Synthesizer (Data Generation)
+    SYNTHESIZER_PROVIDER: str = "cerebras"
+    SYNTHESIZER_MODEL: str = "llama3.1-8b"
+
     MAX_AUDITOR_RETRIES: int = 3
     DEFAULT_DPI: int = 300
     

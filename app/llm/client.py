@@ -14,7 +14,7 @@ class Persona(Enum):
     DATA_SYNTH = "data_synth"
 
 def get_llm(mode: str = "online", provider: str = None, model: Optional[str] = None):
-    provider = provider or settings.DEFAULT_PROVIDER
+    provider = provider or settings.ARCHITECT_PROVIDER
     
     if mode != "online":
         raise NotImplementedError("Offline mode not yet implemented")

@@ -5,15 +5,17 @@ fake = Faker()
 
 import json
 from app.llm.client import get_llm
+from app.config import settings
 import time
 
 def generate_smart_data_batch(
     placeholders: list, 
     total_count: int, 
-    chunk_size: int = 50,
-    provider: str = None,
-    model: str = None
+    chunk_size: int = 50
 ) -> list:
+    provider = settings.SYNTHESIZER_PROVIDER
+    model = settings.SYNTHESIZER_MODEL
+
     """
     Calls the LLM in chunks to generate `total_count` dictionaries mapping placeholders to realistic data.
     """

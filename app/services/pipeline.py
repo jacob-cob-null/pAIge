@@ -23,9 +23,7 @@ def orchestrate_generation(
     apply_filter: bool = False,
     filter_config: Optional[Dict[str, float]] = None,
     count: int = 1,
-    manifest: Optional[DocumentManifest] = None,
-    provider: Optional[str] = None,
-    model: Optional[str] = None
+    manifest: Optional[DocumentManifest] = None
 ) -> dict:
     
     source_manifest = manifest
@@ -37,9 +35,7 @@ def orchestrate_generation(
         source_manifest = generate_schema(
             prompt=prompt, 
             reference_image=reference_image, 
-            mode=mode,
-            provider=provider,
-            model=model
+            mode=mode
         )
     
     # Export it and capture UUID
@@ -54,9 +50,7 @@ def orchestrate_generation(
     smart_data_batch = generate_smart_data_batch(
         placeholders, 
         count, 
-        chunk_size=50,
-        provider=provider,
-        model=model
+        chunk_size=50
     )
 
     # Pipeline execution loop

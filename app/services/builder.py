@@ -22,8 +22,34 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                 # Fallback if font missing
                 c.setFont("Helvetica", el.size)
             
-            # Simple text rendering. Does not handle wrapping.
-            c.drawString(el.x, el.y, el.value)
+            # Handle text wrapping
+            text = str(el.value)
+            # Make sure we have a width to wrap against
+            max_width = getattr(el, 'w', 0)
+            
+            if max_width > 0:
+                words = text.split()
+                lines = []
+                current_line = ""
+                
+                for word in words:
+                    test_line = current_line + " " + word if current_line else word
+                    if c.stringWidth(test_line, el.font, el.size) <= max_width:
+                        current_line = test_line
+                    else:
+                        if current_line:
+                            lines.append(current_line)
+                        current_line = word
+                if current_line:
+                    lines.append(current_line)
+                
+                y_offset = el.y
+                for line in lines:
+                    c.drawString(el.x, y_offset, line)
+                    y_offset -= (el.size * 1.2) # Move down 1.2x font size for next line
+            else:
+                # Fallback if no valid width is provided
+                c.drawString(el.x, el.y, text)
         elif el.type.lower() == "line":
             c.setStrokeColor(black)
             c.line(el.x, el.y, el.x + el.w, el.y + el.h)

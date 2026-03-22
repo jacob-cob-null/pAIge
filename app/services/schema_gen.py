@@ -22,10 +22,11 @@ def clean_json_response(response: str) -> str:
 def generate_schema(
     prompt: str = None, 
     reference_image=None, 
-    mode: str = "online",
-    provider: Optional[str] = None,
-    model: Optional[str] = None
+    mode: str = "online"
 ) -> DocumentManifest:
+    provider = settings.ARCHITECT_PROVIDER
+    model = settings.ARCHITECT_MODEL
+
     if not prompt and not reference_image:
         raise ValueError("Must provide prompt or reference_image")
         
