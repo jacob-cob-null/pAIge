@@ -19,11 +19,17 @@ def clean_json_response(response: str) -> str:
         response = response[:-3]
     return response.strip()
 
-def generate_schema(prompt: str = None, reference_image=None, mode: str = "online") -> DocumentManifest:
+def generate_schema(
+    prompt: str = None, 
+    reference_image=None, 
+    mode: str = "online",
+    provider: Optional[str] = None,
+    model: Optional[str] = None
+) -> DocumentManifest:
     if not prompt and not reference_image:
         raise ValueError("Must provide prompt or reference_image")
         
-    raw_response = query_model(Persona.ARCHITECT, mode, prompt, reference_image)
+    raw_response = query_model(Persona.ARCHITECT, mode, prompt, reference_image, provider=provider, model=model)
     raw_response = clean_json_response(raw_response)
     
     current_json = raw_response
@@ -39,7 +45,7 @@ def generate_schema(prompt: str = None, reference_image=None, mode: str = "onlin
             error_context = f"Invalid JSON or schema mismatch.\nJSON:\n{current_json}\n\nErrors:\n{str(e)}"
             logger.warning(f"Schema generation failed. Auditor retry {attempt + 1}/{settings.MAX_AUDITOR_RETRIES}")
             
-            raw_response = query_model(Persona.AUDITOR, mode, error_context)
+            raw_response = query_model(Persona.AUDITOR, mode, error_context, provider=provider, model=model)
             current_json = clean_json_response(raw_response)
 
     raise SchemaGenerationError("Unexpected exhaustion of retries")

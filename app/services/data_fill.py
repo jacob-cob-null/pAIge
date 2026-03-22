@@ -4,40 +4,77 @@ from app.services.template import ReportLabLayout
 fake = Faker()
 
 import json
-from langchain_google_genai import ChatGoogleGenerativeAI
-from app.config import settings
+from app.llm.client import get_llm
+import time
 
-def layout_data(layout: ReportLabLayout, manifest=None) -> ReportLabLayout:
+def generate_smart_data_batch(
+    placeholders: list, 
+    total_count: int, 
+    chunk_size: int = 50,
+    provider: str = None,
+    model: str = None
+) -> list:
     """
-    Populates layout placeholders with smart mock data using LLM Data Synth, 
-    falling back to Faker if it fails.
+    Calls the LLM in chunks to generate `total_count` dictionaries mapping placeholders to realistic data.
     """
-    placeholders = [el.placeholder for el in layout.elements]
-    smart_data = {}
-    
-    if placeholders and settings.GOOGLE_API_KEY:
+    if not placeholders:
+        return [{}] * total_count
+
+    llm = get_llm(mode="online", provider=provider, model=model)
+    master_data_list = []
+    remaining = total_count
+
+    while remaining > 0:
+        current_chunk = min(remaining, chunk_size)
         try:
-            llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", api_key=settings.GOOGLE_API_KEY)
             prompt = f"""
             You are a synthetic data generator. Given these document placeholders, 
-            generate highly realistic, contextually appropriate text for a professional document.
-            Return ONLY a valid JSON dictionary mapping each placeholder to its string value.
+            generate {current_chunk} distinct sets of highly realistic, contextually appropriate text for a professional document.
+            Return ONLY a valid JSON ARRAY containing exactly {current_chunk} dictionaries.
+            Each dictionary must map each placeholder to its generated string value.
             Placeholders: {placeholders}
             """
             response = llm.invoke(prompt)
             text = response.content.strip()
             if text.startswith("```json"):
                 text = text[7:-3]
-            smart_data = json.loads(text.strip("` \n"))
+            elif text.startswith("```"):
+                text = text[3:-3]
+            
+            chunk_data = json.loads(text.strip(" \n`"))
+            if isinstance(chunk_data, list):
+                if len(chunk_data) >= current_chunk:
+                    master_data_list.extend(chunk_data[:current_chunk])
+                else:
+                    master_data_list.extend(chunk_data)
+                    master_data_list.extend([{}] * (current_chunk - len(chunk_data)))
+            else:
+                master_data_list.extend([{}] * current_chunk)
+                
+            if remaining > current_chunk:
+                time.sleep(2) # Rate limit cooling timeout
+                
         except Exception as e:
-            print(f"LLM Data Synth failed: {e}")
+            print(f"LLM Data Synth batch failed: {e}")
+            master_data_list.extend([{}] * current_chunk)
+            
+        remaining -= current_chunk
+        
+    return master_data_list[:total_count]
+
+def layout_data(layout: ReportLabLayout, smart_data_dict: dict = None) -> ReportLabLayout:
+    """
+    Populates layout placeholders with smart mock data, falling back to Faker if needed.
+    """
+    if smart_data_dict is None:
+        smart_data_dict = {}
 
     for el in layout.elements:
         ph_exact = el.placeholder
         ph = el.placeholder.lower()
         
-        if ph_exact in smart_data:
-            el.value = str(smart_data[ph_exact])
+        if ph_exact in smart_data_dict:
+            el.value = str(smart_data_dict[ph_exact])
         elif "name" in ph:
             el.value = fake.name()
         elif "date" in ph:

@@ -2,7 +2,9 @@ import json
 from enum import Enum
 from typing import Optional
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
+
 from app.config import settings
 from app.llm.prompts import ARCHITECT_PROMPT, AUDITOR_PROMPT
 
@@ -11,13 +13,37 @@ class Persona(Enum):
     AUDITOR = "auditor"
     DATA_SYNTH = "data_synth"
 
-def get_llm(mode: str):
-    if mode == "online":
-        return ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=settings.GOOGLE_API_KEY)
-    else:
+def get_llm(mode: str = "online", provider: str = None, model: Optional[str] = None):
+    provider = provider or settings.DEFAULT_PROVIDER
+    
+    if mode != "online":
         raise NotImplementedError("Offline mode not yet implemented")
 
-def query_model(persona: Persona, mode: str = "online", text_input: Optional[str] = None, image_input=None) -> str:
+    providers = {
+        "groq": lambda m: ChatGroq(
+            model=m or "llama-3.3-70b-versatile",
+            groq_api_key=settings.GROQ_API_KEY
+        ),
+        "cerebras": lambda m: ChatOpenAI(
+            model=m or "llama3.1-70b",
+            openai_api_key=settings.CEREBRAS_API_KEY,
+            openai_api_base="https://api.cerebras.ai/v1"
+        )
+    }
+
+    if provider not in providers:
+        raise ValueError(f"Unknown provider: {provider}. Available providers: {list(providers.keys())}")
+
+    return providers[provider](model)
+
+def query_model(
+    persona: Persona, 
+    mode: str = "online", 
+    text_input: Optional[str] = None, 
+    image_input=None,
+    provider: Optional[str] = None,
+    model: Optional[str] = None
+) -> str:
     if persona == Persona.ARCHITECT:
         sys_prompt = ARCHITECT_PROMPT
     elif persona == Persona.AUDITOR:
@@ -25,7 +51,7 @@ def query_model(persona: Persona, mode: str = "online", text_input: Optional[str
     else:
         sys_prompt = "You are a helpful AI."
 
-    llm = get_llm(mode)
+    llm = get_llm(mode, provider, model)
     
     content = [{"type": "text", "text": text_input or "Generate"}]
     

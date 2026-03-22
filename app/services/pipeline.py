@@ -7,7 +7,7 @@ from app.models.schemas import DocumentManifest
 from app.config import settings
 from app.services.schema_gen import generate_schema
 from app.services.template import build_template
-from app.services.data_fill import layout_data
+from app.services.data_fill import layout_data, generate_smart_data_batch
 from app.services.builder import build_document
 from app.services.renderer import render
 from app.services.manifest import export_manifest
@@ -23,7 +23,9 @@ def orchestrate_generation(
     apply_filter: bool = False,
     filter_config: Optional[Dict[str, float]] = None,
     count: int = 1,
-    manifest: Optional[DocumentManifest] = None
+    manifest: Optional[DocumentManifest] = None,
+    provider: Optional[str] = None,
+    model: Optional[str] = None
 ) -> dict:
     
     source_manifest = manifest
@@ -32,7 +34,13 @@ def orchestrate_generation(
     if not source_manifest:
         if not prompt and not reference_image:
             raise ValueError("Must provide either a prompt, an image, or a valid manifest.")
-        source_manifest = generate_schema(prompt=prompt, reference_image=reference_image, mode=mode)
+        source_manifest = generate_schema(
+            prompt=prompt, 
+            reference_image=reference_image, 
+            mode=mode,
+            provider=provider,
+            model=model
+        )
     
     # Export it and capture UUID
     manifest_id = export_manifest(source_manifest)
@@ -41,13 +49,23 @@ def orchestrate_generation(
     base_file_path = file_path if file_path else settings.OUTPUT_DIR
     os.makedirs(base_file_path, exist_ok=True)
     
+    # Batch generate synthetic data for all requested documents at once
+    placeholders = [el.content_placeholder for el in source_manifest.elements]
+    smart_data_batch = generate_smart_data_batch(
+        placeholders, 
+        count, 
+        chunk_size=50,
+        provider=provider,
+        model=model
+    )
+
     # Pipeline execution loop
     for i in range(count):
         # 1. Template
         layout = build_template(source_manifest)
         
         # 2. Synthetic Data Injection
-        filled_layout = layout_data(layout, source_manifest)
+        filled_layout = layout_data(layout, smart_data_dict=smart_data_batch[i])
         
         # 3. Validation & PDF Rendering
         raw_pdf_bytes = build_document(filled_layout)

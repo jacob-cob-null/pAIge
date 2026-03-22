@@ -41,6 +41,8 @@ async def generate_document(
     apply_filter: bool = Form(False),
     count: int = Form(1),
     filter_config: Optional[str] = Form(None, description="JSON string of filters, e.g. {\"WaterMark\": 0.5}"),
+    provider: Optional[str] = Form(None),
+    model: Optional[str] = Form(None),
 ):
     parsed_config = None
     if filter_config:
@@ -57,7 +59,9 @@ async def generate_document(
         apply_filter=apply_filter,
         filter_config=parsed_config,
         count=count,
-        manifest=None 
+        manifest=None,
+        provider=provider,
+        model=model
     )
     
     return GenerateResponse(file_paths=result["file_paths"], manifest_id=result["manifest_id"])

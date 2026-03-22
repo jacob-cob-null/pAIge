@@ -3,10 +3,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     # API Keys
-    GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    CEREBRAS_API_KEY: str = os.getenv("CEREBRAS_API_KEY", "")
     
     # Defaults
     DEFAULT_LLM_MODE: str = "online" # "online" (Gemini) or "offline" (LangChain local)
+    DEFAULT_PROVIDER: str = "groq"
     MAX_AUDITOR_RETRIES: int = 3
     DEFAULT_DPI: int = 300
     

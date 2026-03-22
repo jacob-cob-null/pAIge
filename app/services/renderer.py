@@ -26,14 +26,16 @@ def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]
         if hasattr(augraphy, filter_name):
             aug_class = getattr(augraphy, filter_name)
             try:
-                # Map intensity to the augmentation's probability parameter
-                aug_instance = aug_class(p=intensity)
+                # Set p=1.0 so if the user asks for a filter, it ALWAYS physically applies.
+                # In Augraphy, 'p' is probability of execution, not depth/strength!
+                aug_instance = aug_class(p=1.0)
                 augmentations.append(aug_instance)
             except Exception:
                 pass
                 
     if augmentations:
-        pipeline = AugraphyPipeline(augmentations)
+        # Assign to post_phase so environmental texturing (like Lighting, Folds) renders universally over the background
+        pipeline = AugraphyPipeline(post_phase=augmentations)
         result = pipeline(image_np)
         
         # Handle different return types from various Augraphy versions
