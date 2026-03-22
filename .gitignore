@@ -4,3 +4,7 @@ __pycache__
 .vscode
 .pytest_cache
 /implementation
+*.sqlite
+*.db
+database.sqlite
+/outputs

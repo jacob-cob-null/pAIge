@@ -5,13 +5,15 @@ from io import BytesIO
 
 from app.models.schemas import DocumentManifest
 from app.config import settings
-
 from app.services.schema_gen import generate_schema
 from app.services.template import build_template
 from app.services.data_fill import layout_data
 from app.services.builder import build_document
 from app.services.renderer import render
 from app.services.manifest import export_manifest
+from sqlmodel import Session
+from app.db import engine
+from app.models.domain import JobRecord
 
 def orchestrate_generation(
     prompt: Optional[str],
@@ -68,6 +70,17 @@ def orchestrate_generation(
             f.write(final_pdf_bytes)
             
         output_files.append(out_full_path)
+        
+    # Commit job run to the local tracking database
+    record = JobRecord(
+        id=manifest_id,
+        prompt=prompt,
+        file_paths=output_files,
+        status="completed"
+    )
+    with Session(engine) as session:
+        session.add(record)
+        session.commit()
         
     return {
         "file_paths": output_files,

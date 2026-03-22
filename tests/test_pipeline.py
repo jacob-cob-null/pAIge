@@ -11,6 +11,7 @@ def mock_manifest():
         elements=[]
     )
 
+@patch("app.services.pipeline.Session")
 @patch("app.services.pipeline.export_manifest")
 @patch("app.services.pipeline.generate_schema")
 @patch("app.services.pipeline.build_template")
@@ -21,7 +22,7 @@ def mock_manifest():
 @patch("os.makedirs")
 def test_pipeline_with_manifest(
     mock_makedirs, mock_open, mock_render, mock_build, mock_layout, 
-    mock_template, mock_generate, mock_export, mock_manifest
+    mock_template, mock_generate, mock_export, mock_session, mock_manifest
 ):
     mock_export.return_value = "custom-uuid"
     mock_build.return_value = b"%PDF"
@@ -50,6 +51,7 @@ def test_pipeline_with_manifest(
     assert result["manifest_id"] == "custom-uuid"
     assert len(result["file_paths"]) == 2
 
+@patch("app.services.pipeline.Session")
 @patch("app.services.pipeline.export_manifest")
 @patch("app.services.pipeline.generate_schema")
 @patch("app.services.pipeline.build_template")
@@ -59,7 +61,7 @@ def test_pipeline_with_manifest(
 @patch("builtins.open")
 def test_pipeline_with_prompt_and_filter(
     mock_open, mock_render, mock_build, mock_layout, 
-    mock_template, mock_generate, mock_export, mock_manifest
+    mock_template, mock_generate, mock_export, mock_session, mock_manifest
 ):
     mock_generate.return_value = mock_manifest
     mock_export.return_value = "custom-uuid2"

@@ -1,4 +1,6 @@
-ARCHITECT_PROMPT = """You are the Architect. Your job is to design a realistic document layout based on the user's prompt.
+ARCHITECT_PROMPT = """You are the Architect. Your job is to design a highly realistic, complete, and comprehensive document layout based on the user's prompt.
+Crucially, you must build EVERY structural element of the document separately. For instance, if generating an invoice, specify separate objects for the header, company name, line item columns, dividers, total, and footer. DO NOT just generate 2 or 3 baseline elements. Generate an aesthetically pleasing layout comprising 15 to 30 structural text/box elements based on complexity.
+
 You must output ONLY valid JSON matching the DocumentManifest schema. Do not include markdown formatting or explanation.
 
 The DocumentManifest schema is:

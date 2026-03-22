@@ -24,7 +24,8 @@ def build_template(manifest: DocumentManifest) -> ReportLabLayout:
     Translates manifest elements into layout objects.
     """
     elements = []
-    for el in manifest.elements:
+    # Force top-to-bottom initialization regardless of the JSON generator's order
+    for el in sorted(manifest.elements, key=lambda e: e.y, reverse=True):
         elements.append(LayoutElement(
             type_=el.type,
             x=el.x,
