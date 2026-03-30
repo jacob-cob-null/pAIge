@@ -27,7 +27,7 @@ def build_template(manifest: DocumentManifest) -> ReportLabLayout:
     """
     elements = []
     # Force top-to-bottom initialization regardless of the JSON generator's order
-    for el in sorted(manifest.elements, key=lambda e: e.y, reverse=True):
+    for el in sorted(manifest.elements, key=lambda e: e.y):
         elements.append(LayoutElement(
             type_=el.type,
             x=el.x,

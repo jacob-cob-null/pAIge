@@ -60,12 +60,27 @@ def generate_field_bank(prompt: str = "") -> dict:
             "opening_balance": f"{fake.pyfloat(left_digits=4, right_digits=2, positive=True):.2f}",
             "closing_balance": f"{fake.pyfloat(left_digits=4, right_digits=2, positive=True):.2f}",
             "bank_branch": fake.city() + " Main Branch",
+            "transactions": [
+                {
+                    "date": fake.date_this_month().strftime("%m/%d"),
+                    "description": fake.catch_phrase(),
+                    "amount": f"{fake.pyfloat(left_digits=3, right_digits=2, positive=True):.2f}"
+                } for _ in range(5)
+            ]
         })
     elif doc_type == "invoice":
         bank.update({
             "invoice_number": f"INV-{fake.random_number(digits=6)}",
             "due_date": fake.date_this_month().strftime("%m/%d/%Y"),
             "tax_amount": f"{fake.pyfloat(left_digits=2, right_digits=2, positive=True):.2f}",
+            "line_items": [
+                {
+                    "item": fake.word().capitalize(),
+                    "qty": fake.random_int(min=1, max=10),
+                    "price": f"{fake.pyfloat(left_digits=2, right_digits=2, positive=True):.2f}",
+                    "total": f"{fake.pyfloat(left_digits=3, right_digits=2, positive=True):.2f}"
+                } for _ in range(5)
+            ]
         })
         
     return bank
@@ -103,13 +118,21 @@ def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLab
     # Apply resolved data or use fallback mapping
     for el in layout.elements:
         if el.placeholder in resolved_data:
-            el.value = str(resolved_data[el.placeholder])
+            val = resolved_data[el.placeholder]
+            # Don't force string conversion if it's already a list or dict (e.g. for tables)
+            if isinstance(val, (list, dict)):
+                el.value = val
+            else:
+                el.value = str(val)
         else:
             # Fallback to direct mapping from field_bank
             ph_lower = el.placeholder.lower() if el.placeholder else ""
             for key, val in field_bank.items():
                 if key.lower() in ph_lower:
-                    el.value = str(val)
+                    if isinstance(val, (list, dict)):
+                        el.value = val
+                    else:
+                        el.value = str(val)
                     break
     
     return layout

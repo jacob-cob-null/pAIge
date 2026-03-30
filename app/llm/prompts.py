@@ -131,6 +131,8 @@ your job is to resolve each placeholder into a final, formatted string.
 3. **Data Integration**: Weave Field Bank data naturally into sentences (e.g., "The agreement between [Company Name] and [Person Name]...").
 
 ### OUTPUT:
-Return ONLY a valid JSON object mapping each placeholder to its resolved string value.
+Return ONLY a valid JSON object mapping each placeholder to its resolved string or structural value.
+- For `text` type placeholders, return a string.
+- For `table` type placeholders, return a JSON array of lists (e.g., `[["Header1", "Header2"], ["Row1Col1", "Row1Col2"]]`) representing the table rows and columns. Use data from the Field Bank to populate the table.
 """
 
