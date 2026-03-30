@@ -119,9 +119,17 @@ def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLab
     for el in layout.elements:
         if el.placeholder in resolved_data:
             val = resolved_data[el.placeholder]
-            # Don't force string conversion if it's already a list or dict (e.g. for tables)
-            if isinstance(val, (list, dict)):
-                el.value = val
+            
+            # If the LLM mistakenly returned a dict (e.g. {'type': 'text', 'content': 'val'})
+            # try to extract the content, otherwise stringify the whole thing.
+            if isinstance(val, dict):
+                if "content" in val:
+                    el.value = str(val["content"])
+                else:
+                    # Fallback: if it's a dict with no content key, use its first string value or just str()
+                    el.value = str(val)
+            elif isinstance(val, list):
+                el.value = val # Keep lists for tables
             else:
                 el.value = str(val)
         else:

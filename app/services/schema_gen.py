@@ -4,6 +4,7 @@ from pydantic import ValidationError
 from app.models.schemas import DocumentManifest
 from app.utils.errors import SchemaGenerationError
 from app.utils.helpers import clean_json_response
+from app.services.vision import process_image_for_llm
 from app.llm.client import query_model, Persona
 from app.config import settings
 
@@ -17,8 +18,15 @@ def generate_schema(
     mode: str = "online",
     field_bank: dict = None
 ) -> DocumentManifest:
-    provider = settings.ARCHITECT_PROVIDER
-    model = settings.ARCHITECT_MODEL
+    if reference_image:
+        provider = settings.VISION_PROVIDER
+        model = settings.VISION_MODEL
+        # Preprocess image to base64
+        processed_image = process_image_for_llm(reference_image)
+    else:
+        provider = settings.ARCHITECT_PROVIDER
+        model = settings.ARCHITECT_MODEL
+        processed_image = None
 
     if not prompt and not reference_image:
         raise ValueError("Must provide prompt or reference_image")
@@ -28,7 +36,11 @@ def generate_schema(
     if field_bank:
         architect_input = f"User Request: {prompt}\n\nFIELD BANK (LOCKED DATA):\n{json.dumps(field_bank, indent=2)}"
 
-    raw_response = query_model(Persona.ARCHITECT, mode, architect_input, reference_image, provider=provider, model=model)
+    raw_response = query_model(Persona.ARCHITECT, mode, architect_input, processed_image, provider=provider, model=model)
+    logger.debug(f"RAW ARCHITECT RESPONSE:\n{raw_response}")
+    # Temporary print for direct visibility in user terminal
+    print(f"DEBUG: RAW ARCHITECT RESPONSE (First 500 chars):\n{raw_response[:500]}...")
+    
     raw_response = clean_json_response(raw_response)
 
     
@@ -39,6 +51,9 @@ def generate_schema(
             manifest = DocumentManifest(**data)
             return manifest
         except (json.JSONDecodeError, ValidationError) as e:
+            logger.warning(f"Validation failed: {str(e)}")
+            print(f"DEBUG: Validation Error: {str(e)}")
+            
             if attempt == settings.MAX_AUDITOR_RETRIES:
                 raise SchemaGenerationError(f"Failed to generate valid schema after {attempt} retries. Last error: {str(e)}", attempt=attempt)
             
