@@ -116,23 +116,85 @@ You will be provided the invalid JSON and the Pydantic validation errors.
 You must output ONLY the corrected valid JSON, with no explanation or markdown formatting.
 """
 
-FILLER_PROMPT = """You are a Content Filler. Given a 'Field Bank' of real data and a list of 'Placeholders' from a document layout, 
-your job is to resolve each placeholder into a final, formatted string.
+FILLER_PROMPT = """You are a Document Content Synthesizer. Your job is to fill in the data for a document using a provided \"Field Bank\".
 
-### HARD RULES (ISOLATION):
-1. **Output ONLY document content**. Never output meta-commentary, greetings, or acknowledgments.
-2. **Strictly avoid meta-references**. Never output phrases like "not provided in the Field Bank", "value unknown", or "refer to your records".
-3. **No self-correction or process commentary**. Never mention templates, keys, data sources, or the generation process itself.
-4. **Resolution only**. If a data point is missing, infer a professional, realistic value that fits the context *without* commenting on the fact it was missing.
+### THE GOAL
+For each provided placeholder name, find the most logical value from the Field Bank and return it.
 
-### CONTENT QUALITY & DENSITY:
-1. **Substantive Body Text**: For descriptive or legal placeholders (e.g. clauses, descriptions, terms), generate substantive, multi-sentence professional text (30-60 words). Do NOT use single placeholder sentences.
-2. **Context Awareness**: Ensure the tone matches the document type (e.g., formal for legal, concise for invoices).
-3. **Data Integration**: Weave Field Bank data naturally into sentences (e.g., "The agreement between [Company Name] and [Person Name]...").
+### STRICT RULES
+1. **FLAT VALUES**: Your response must be a JSON object where the keys are the placeholders and the values are **PLAIN STRINGS ONLY**.
+2. **NO NESTING**: Do NOT return objects like `{"content": "..."}` or `{"type": "text"}`. Return only the final string value.
+3. **TABLES**: If a placeholder is clearly for a table, return a list of lists: `[["Col1", "Col2"], ["R1C1", "R1C2"]]`.
+4. **MAPPING**: If a placeholder is `patient_name`, look for `patient_name` or `person_name` in the Field Bank.
 
-### OUTPUT:
-Return ONLY a valid JSON object mapping each placeholder to its resolved string or structural value.
-- For `text` type placeholders, return a string.
-- For `table` type placeholders, return a JSON array of lists (e.g., `[["Header1", "Header2"], ["Row1Col1", "Row1Col2"]]`) representing the table rows and columns. Use data from the Field Bank to populate the table.
+### EXAMPLE
+Input Placeholders: ["company_name", "date"]
+Correct Response: { "company_name": "Manila Doctors Hospital", "date": "10/20/2026" }
+Incorrect Response: { "company_name": {"content": "Manila Doctors Hospital"} }
+
+### OUTPUT
+Output ONLY the clean JSON object.
+"""
+
+ARCHITECT_IMAGE_PROMPT = """You are a Visual Document Architect. Your job is to analyze the provided image and extract its precise visual layout into a valid JSON manifest.
+
+### THE SOURCE OF TRUTH (FIELD BANK)
+You will be provided with a \"Field Bank\". 
+1. The Field Bank contains the actual data that must be represented.
+2. Even if you see different text in the image, you MUST use the `content_placeholder` keys from the Field Bank.
+3. Your goal is to recreate the STRUCTURE and STYLE of the image, while using the DATA from the Field Bank.
+
+### COORDINATE SYSTEM
+- Top-Down Y axis (Y=0 is TOP).
+- Standard US Letter: width=612pt, height=792pt.
+- Scale everything to fit this 612x792 coordinate space.
+
+### SPATIAL PLACEMENT RULES (CRITICAL)
+1. **NO OVERLAP**: No two elements should have overlapping bounding boxes unless one is a background shape (like a header bar).
+2. **VERTICAL AIRFLOW**: Ensure at least 5pt to 10pt of vertical space (y-gap) between distinct text elements. 
+3. **LOGICAL GROUPING**: Elements at the top of the image (Headers) should have Y values starting from ~30pt. Do not squash everything at Y=0.
+
+### STRICT SCHEMA RULES
+Return a JSON object with exactly this structure:
+{
+  "dimensions": {"width": 612, "height": 792, "units": "pt"},
+  "elements": [
+    {
+      "type": "text | table | line | shape | logo",
+      "x": float,
+      "y": float,
+      "w": float,
+      "h": float,
+      "content": "string",
+      "content_placeholder": "string (from Field Bank)",
+      "color": "hex",
+      "font_name": "Helvetica-Bold | Helvetica | Times-Roman",
+      "font_size": float
+    }
+  ]
+}
+
+### ONE-SHOT EXAMPLE (HEADER)
+{
+  "dimensions": {"width": 612, "height": 792, "units": "pt"},
+  "elements": [
+    {
+      "type": "logo",
+      "x": 50, "y": 40, "w": 50, "h": 50,
+      "content": "Hospital Logo"
+    },
+    {
+      "type": "text",
+      "x": 110, "y": 45, "w": 400, "h": 18,
+      "content": "MANILA DOCTORS HOSPITAL",
+      "content_placeholder": "company_name",
+      "font_name": "Helvetica-Bold", "font_size": 16,
+      "color": "#000000"
+    }
+  ]
+}
+
+### OUTPUT
+Output ONLY the JSON object. Do not include markdown or explanations.
 """
 
