@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     SYNTHESIZER_PROVIDER: str = "cerebras"
     SYNTHESIZER_MODEL: str = "llama3.1-8b"
 
+    # Role: Vision Extraction
+    VISION_PROVIDER: str = "groq"
+    VISION_MODEL: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+
     MAX_AUDITOR_RETRIES: int = 3
     DEFAULT_DPI: int = 300
     
