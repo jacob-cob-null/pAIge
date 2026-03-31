@@ -3,7 +3,7 @@ import base64
 from PIL import Image
 from typing import Tuple
 
-def process_image_for_llm(image_bytes: bytes, max_dim: int = 1024) -> str:
+def process_image_for_llm(image_bytes: bytes, max_dim: int = 2048) -> str:
     """
     Resizes image preserving aspect ratio and returns base64 string.
     Standardizes image for consistent LLM coordinate extraction.
