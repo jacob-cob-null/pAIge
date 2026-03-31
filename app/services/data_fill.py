@@ -3,7 +3,7 @@ import logging
 import time
 from faker import Faker
 from app.services.template import ReportLabLayout
-from app.llm.client import get_llm
+from app.llm.client import query_model, Persona
 from app.config import settings
 from app.utils.helpers import parse_json_safely
 
@@ -85,31 +85,37 @@ def generate_field_bank(prompt: str = "") -> dict:
         
     return bank
 
+def _clean_placeholder(ph: str) -> str:
+    """Strip any | columns: [...] hint from a placeholder before key lookup."""
+    return ph.split('|')[0].strip() if ph else ""
+
+
 def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLabLayout:
     """
     Stage 4: LLM Content Filler / Placeholder Resolution
     """
-    placeholders = [el.placeholder for el in layout.elements if el.placeholder]
+    # Send clean placeholder keys to the filler (strip | columns: hints)
+    placeholders = [_clean_placeholder(el.placeholder) for el in layout.elements if el.placeholder]
     if not placeholders:
         return layout
 
-    prompt = f"""{FILLER_PROMPT}
+    prompt_text = f"""### FIELD BANK:
+{json.dumps(field_bank, indent=2)}
 
-    ### FIELD BANK:
-    {json.dumps(field_bank, indent=2)}
-    
-    ### PLACEHOLDERS:
-    {placeholders}
-    """
-    
+### PLACEHOLDERS TO FILL:
+{placeholders}
+"""
+
     resolved_data = {}
     try:
-        provider = settings.SYNTHESIZER_PROVIDER
-        model = settings.SYNTHESIZER_MODEL
-        llm = get_llm(mode="online", provider=provider, model=model)
-        
-        response = llm.invoke(prompt)
-        resolved_data = parse_json_safely(response.content)
+        raw_response = query_model(
+            Persona.FILLER,
+            mode="online",
+            text_input=prompt_text,
+            provider=settings.SYNTHESIZER_PROVIDER,
+            model=settings.SYNTHESIZER_MODEL
+        )
+        resolved_data = parse_json_safely(raw_response)
         if not resolved_data:
             logger.warning("Placeholder resolution returned empty or invalid JSON")
     except Exception as e:
@@ -117,31 +123,41 @@ def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLab
     
     # Apply resolved data or use fallback mapping
     for el in layout.elements:
-        if el.placeholder in resolved_data:
-            val = resolved_data[el.placeholder]
-            
+        # Use clean key (without | columns: hint) for all lookups
+        clean_ph = _clean_placeholder(el.placeholder)
+
+        if clean_ph in resolved_data:
+            val = resolved_data[clean_ph]
             # If the LLM mistakenly returned a dict (e.g. {'type': 'text', 'content': 'val'})
             # try to extract the content, otherwise stringify the whole thing.
             if isinstance(val, dict):
                 if "content" in val:
                     el.value = str(val["content"])
                 else:
-                    # Fallback: if it's a dict with no content key, use its first string value or just str()
                     el.value = str(val)
             elif isinstance(val, list):
-                el.value = val # Keep lists for tables
+                el.value = val  # Keep lists for tables
             else:
                 el.value = str(val)
         else:
-            # Fallback to direct mapping from field_bank
-            ph_lower = el.placeholder.lower() if el.placeholder else ""
+            # Fallback 1: direct key match against field_bank using clean placeholder
+            ph_lower = clean_ph.lower()
+            matched = False
             for key, val in field_bank.items():
-                if key.lower() in ph_lower:
+                if key.lower() == ph_lower or key.lower() in ph_lower:
                     if isinstance(val, (list, dict)):
                         el.value = val
                     else:
                         el.value = str(val)
+                    matched = True
                     break
+
+            # Fallback 2: use the original text content extracted from the image
+            # This ensures elements always show something meaningful rather than
+            # a raw placeholder key like 'physician_credential_3'.
+            if not matched and getattr(el, 'source_content', ''):
+                el.value = el.source_content
+                logger.debug(f"Using source_content fallback for placeholder: {clean_ph}")
     
     return layout
 

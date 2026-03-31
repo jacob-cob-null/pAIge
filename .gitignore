@@ -9,3 +9,4 @@ __pycache__
 database.sqlite
 /outputs
 /augraphy_cache
+/tmp
