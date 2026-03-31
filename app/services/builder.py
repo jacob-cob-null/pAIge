@@ -1,10 +1,62 @@
 import io
+import logging
 from reportlab.pdfgen import canvas
 from reportlab.lib.colors import black, HexColor, white
 from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from app.services.template import ReportLabLayout
 import json
+
+logger = logging.getLogger(__name__)
+
+
+def _smart_col_widths(table_width: float, num_cols: int, hint_weights: list = None) -> list:
+    """
+    Returns column widths in points for a table.
+    Uses parsed hint_weights if available, otherwise applies sensible defaults
+    based on column count (avoids the naive equal-split for 2-col label/value tables).
+    """
+    if hint_weights and len(hint_weights) == num_cols:
+        total = sum(hint_weights)
+        return [(w / total) * table_width for w in hint_weights]
+
+    # Sensible defaults by column count
+    if num_cols == 1:
+        ratios = [1.0]
+    elif num_cols == 2:
+        ratios = [0.68, 0.32]   # Wide label col, narrower value col
+    elif num_cols == 3:
+        ratios = [0.50, 0.30, 0.20]
+    elif num_cols == 4:
+        ratios = [0.35, 0.25, 0.20, 0.20]
+    else:
+        ratios = [1.0 / num_cols] * num_cols
+
+    return [r * table_width for r in ratios]
+
+def _luminance(hex_color: str) -> float:
+    """Returns perceptual luminance (0-255) of a hex color string."""
+    try:
+        h = hex_color.lstrip('#')
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return 0.299 * r + 0.587 * g + 0.114 * b
+    except Exception:
+        return 0.0
+
+
+def _safe_text_color(el_color, hex_str: str, is_filled: bool):
+    """
+    For non-filled text elements, always render in near-black (#1A1A1A).
+    The vision model frequently copies brand/accent colors from the document
+    onto text elements. Since this pipeline generates monochrome training data,
+    we ignore any LLM-assigned color on non-filled text.
+    Filled elements (text on colored shapes) keep their color so white-on-dark
+    headers still render correctly.
+    """
+    if not is_filled:
+        return HexColor("#1A1A1A")
+    return el_color
+
 
 def get_color(color_str: str):
     try:
@@ -29,7 +81,9 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
         el_color = get_color(el.color)
         
         if el.type.lower() in ["text", "string"]:
-            c.setFillColor(el_color)
+            # Use a safe text color: override bright accent colors on non-filled elements
+            text_color = _safe_text_color(el_color, el.color or "#000000", el.fill)
+            c.setFillColor(text_color)
             
             resolved_font = el.font
             try:
@@ -39,18 +93,41 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                 c.setFont(resolved_font, el.size)
             
             # Handle text wrapping
-            text = str(el.value or el.placeholder) # Fallback to placeholder if value empty
+            text = str(el.value or el.placeholder)  # Fallback to placeholder if value empty
             
             # Make sure we have a width to wrap against
             max_width = getattr(el, 'w', 0)
             if max_width <= 0:
-                # Default max width leaves a 36pt right margin
                 max_width = filled_layout.width - el.x - 36
-            
+
+            # --- SINGLE-LINE AUTO-SCALE ---
+            # If the element height suggests it holds only one line of text,
+            # shrink the font rather than wrapping (prevents title from spilling
+            # to a second line when the vision model underestimates element width).
+            is_single_line = el.h > 0 and el.h <= el.size * 2.2
+            full_text_width = c.stringWidth(text, resolved_font, el.size)
+
+            if is_single_line and full_text_width > max_width:
+                # Binary-shrink font size until text fits, minimum 6pt
+                shrunk_size = el.size
+                while shrunk_size > 6 and c.stringWidth(text, resolved_font, shrunk_size) > max_width:
+                    shrunk_size -= 0.5
+                c.setFont(resolved_font, shrunk_size)
+                y_offset = filled_layout.height - el.y - (shrunk_size * 0.8)
+                line_width = c.stringWidth(text, resolved_font, shrunk_size)
+                draw_x = el.x
+                if el.alignment == "center":
+                    draw_x = el.x + (el.w - line_width) / 2
+                elif el.alignment == "right":
+                    draw_x = el.x + (el.w - line_width)
+                c.drawString(draw_x, y_offset, text)
+                continue  # skip the wrap loop below
+
+            # --- MULTI-LINE WRAP ---
             words = text.split()
             lines = []
             current_line = ""
-            
+
             for word in words:
                 test_line = current_line + " " + word if current_line else word
                 if c.stringWidth(test_line, resolved_font, el.size) <= max_width:
@@ -61,14 +138,24 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                     current_line = word
             if current_line:
                 lines.append(current_line)
-            
-            # Start at the top of the element box and move down
-            # y_offset should be the baseline of the first line
-            # Convert top-down el.y to bottom-up ReportLab y
+
             y_offset = filled_layout.height - el.y - (el.size * 0.8)
-            
+            # The element's bottom boundary in ReportLab coords (y increases downward in manifest,
+            # but decreases in ReportLab). Stop drawing lines below this threshold.
+            min_y_boundary = filled_layout.height - el.y - el.h
+
             for line in lines:
-                c.drawString(el.x, y_offset, line)
+                # Stop if the next line would render below the element's declared bottom
+                if y_offset < min_y_boundary:
+                    break
+                line_width = c.stringWidth(line, resolved_font, el.size)
+                draw_x = el.x
+                if el.alignment == "center":
+                    draw_x = el.x + (el.w - line_width) / 2
+                elif el.alignment == "right":
+                    draw_x = el.x + (el.w - line_width)
+
+                c.drawString(draw_x, y_offset, line)
                 y_offset -= (el.size * 1.2)
         elif el.type.lower() == "line":
             c.setStrokeColor(el_color)
@@ -84,26 +171,34 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                 c.setStrokeColor(el_color)
                 c.rect(el.x, rl_y, el.w, el.h, stroke=1, fill=0)
         elif el.type.lower() == "table":
-            # el.value should be a list of lists. If it's a string, try to parse it as JSON.
+            # el.value should be a list of lists.
+            # Parse strings: try JSON first, then Python literal_eval (handles single-quoted strings
+            # returned by the Filler LLM), then fall back to a single-cell table.
             table_data = el.value
             if isinstance(table_data, str):
                 try:
                     table_data = json.loads(table_data)
                 except Exception:
-                    # Fallback: Treat string as a single cell if parsing fails
-                    table_data = [[table_data]]
+                    try:
+                        import ast
+                        table_data = ast.literal_eval(table_data)
+                    except Exception:
+                        logger.warning(f"Could not parse table data string, rendering as single cell.")
+                        table_data = [[table_data]]
             
             if not isinstance(table_data, list) or not table_data:
                 table_data = [["[EMPTY TABLE]"]]
             
             # Ensure all rows are lists and wrap content in Paragraphs for better rendering
             styles = getSampleStyleSheet()
+            # Body cells always render in near-black regardless of brand color;
+            # the brand color (el_color) is reserved for the header row + grid lines.
             cell_style = ParagraphStyle(
                 'TableCell',
                 parent=styles['Normal'],
                 fontName=el.font or 'Helvetica',
                 fontSize=el.size or 10,
-                textColor=el_color,
+                textColor=HexColor("#1A1A1A"),
                 leading=(el.size or 10) * 1.2
             )
             header_style = ParagraphStyle(
@@ -126,10 +221,24 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                     current_row.append(Paragraph(str(row), active_style))
                 formatted_data.append(current_row)
             
+            # Calculate column widths from hint or smart defaults
+            num_cols = len(formatted_data[0]) if formatted_data and formatted_data[0] else 1
+            hint_weights = None
+            if el.placeholder and "columns:" in el.placeholder:
+                try:
+                    import re
+                    match = re.search(r'columns:\s*\[(.*?)\]', el.placeholder)
+                    if match:
+                        parsed = [float(x.strip()) for x in match.group(1).split(',')]
+                        if len(parsed) == num_cols:
+                            hint_weights = parsed
+                except Exception as e:
+                    logger.debug(f"Failed to parse column weight hints: {e}")
+
+            col_widths = _smart_col_widths(el.w, num_cols, hint_weights)
+
             # Create ReportLab Table
-            # x, y are top-left. We need to calculate bottom-up rl_y.
-            # Table height is dynamic unless we fix it.
-            t = Table(formatted_data, colWidths=el.w / len(formatted_data[0]) if formatted_data[0] else None)
+            t = Table(formatted_data, colWidths=col_widths)
             
             style_cmds = [
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -159,13 +268,36 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
             rl_y = filled_layout.height - el.y - th
             t.drawOn(c, el.x, rl_y)
 
+        elif el.type.lower() == "logo":
+            # Render a generic seal/logo placeholder (two concentric circles).
+            # Always use a dark color so the circles are visible on white backgrounds.
+            logo_hex = el.color or "#000000"
+            logo_color = get_color(logo_hex) if _luminance(logo_hex) <= 200 else black
+            rl_y = filled_layout.height - el.y - el.h
+            center_x = el.x + el.w / 2
+            center_y = rl_y + el.h / 2
+            outer_r = min(el.w, el.h) / 2
+            inner_r = outer_r * 0.55
+            c.setStrokeColor(logo_color)
+            c.setLineWidth(1.5)
+            c.circle(center_x, center_y, outer_r, stroke=1, fill=0)
+            c.circle(center_x, center_y, inner_r, stroke=1, fill=0)
+            c.setFillColor(logo_color)
+            label_size = max(6, min(int(outer_r * 0.35), 9))
+            c.setFont("Helvetica-Bold", label_size)
+            c.drawCentredString(center_x, center_y - label_size * 0.4, "LOGO")
         elif el.type.lower() == "image":
-            # For images, we would handle paths, but for mock, draw a rect
+            # Generic image placeholder: bordered box with diagonal cross-lines
             rl_y = filled_layout.height - el.y - el.h
             c.setStrokeColor(el_color)
+            c.setLineWidth(0.75)
             c.rect(el.x, rl_y, el.w, el.h, stroke=1, fill=0)
+            c.line(el.x, rl_y, el.x + el.w, rl_y + el.h)
+            c.line(el.x + el.w, rl_y, el.x, rl_y + el.h)
             c.setFillColor(el_color)
-            c.drawString(el.x + 5, rl_y + el.h/2, "[IMAGE PLACEHOLDER]")
+            label_size = max(7, min(el.size or 9, 10))
+            c.setFont("Helvetica", label_size)
+            c.drawCentredString(el.x + el.w / 2, rl_y + el.h / 2 - label_size * 0.4, "[IMAGE]")
             
     c.showPage()
     c.save()
