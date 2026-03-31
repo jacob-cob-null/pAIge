@@ -1,29 +1,62 @@
-import json
 import re
+import json
+import logging
 
-def clean_json_response(response: str) -> str:
+logger = logging.getLogger(__name__)
+
+
+def clean_json_response(raw: str) -> str:
     """
-    Finds the first '{' and last '}' in the response and extracts the substring.
-    This is much more robust than simple prefix/suffix stripping as it handles
-    extra conversational text before or after the JSON block.
+    Strips markdown code fences and leading/trailing whitespace from an LLM response
+    so it can be passed directly to json.loads().
+    Handles: ```json ... ```, ``` ... ```, and raw JSON.
     """
-    response = response.strip()
-    
-    # Try to find the start and end of the JSON object
-    match = re.search(r'\{.*\}', response, re.DOTALL)
+    if not raw:
+        return raw
+
+    # Strip markdown code fences (```json ... ``` or ``` ... ```)
+    stripped = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
+    stripped = re.sub(r"\s*```$", "", stripped.strip())
+
+    # If still wrapped (e.g. nested fences), extract the first {...} or [...] block
+    match = re.search(r"(\{[\s\S]*\}|\[[\s\S]*\])", stripped)
     if match:
-        return match.group(0)
-    
-    # Fallback: just return the stripped response
-    return response
+        return match.group(0).strip()
 
-def parse_json_safely(text: str) -> dict:
+    return stripped.strip()
+
+
+def parse_json_safely(raw: str) -> dict:
     """
-    Attempts to parse JSON from a string after cleaning it.
-    Returns an empty dict if it fails.
+    Attempts to parse a JSON string, with graceful fallback.
+    1. Try json.loads on the raw string.
+    2. Try after clean_json_response stripping.
+    3. Regex-extract the first {...} block and try again.
+    4. Return {} on all failures so callers can handle missing data gracefully.
     """
-    cleaned = clean_json_response(text)
+    if not raw:
+        return {}
+
+    # Attempt 1: direct parse
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+
+    # Attempt 2: cleaned
+    cleaned = clean_json_response(raw)
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
-        return {}
+        pass
+
+    # Attempt 3: brute-force extract first JSON object
+    match = re.search(r"\{[\s\S]*\}", raw)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    logger.warning("parse_json_safely: all parse attempts failed, returning empty dict")
+    return {}
