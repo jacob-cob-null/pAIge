@@ -43,3 +43,30 @@ class GenerateRequest(BaseModel):
 class GenerateResponse(BaseModel):
     file_paths: List[str]
     manifest_id: str
+
+
+class SyntheticBatchRequest(BaseModel):
+    sample_count: int = Field(60, description="Number of synthetic samples to generate")
+    seed: Optional[int] = Field(None, description="Deterministic seed for reproducibility")
+    prompt: Optional[str] = Field("Generate Philippine medical billing claim document")
+    mode: str = Field("online", description="LLM mode: 'online' or 'offline'")
+    benchmark_sql_path: str = Field("databank/Benchmark_raw.sql")
+    apply_filter: bool = Field(False, description="Apply Augraphy rendering filters")
+    variability: float = Field(0.5, description="Filter variability range")
+    filter_config: Optional[FilterConfig] = Field(None, description="Filter intensity map")
+    run_id: Optional[str] = Field(None, description="Run identifier for metadata tracking")
+    resume: bool = Field(False, description="Continue from existing sample index")
+    reset_outputs: bool = Field(True, description="Start fresh by clearing synthetic outputs")
+
+
+class SyntheticBatchResponse(BaseModel):
+    status: str
+    generated_count: int
+    failed_count: int
+    skipped_count: int
+    jsonl_path: str
+    pdf_count: int
+    image_count: int
+    output_paths: Dict[str, str]
+    failed_samples: List[Dict[str, Any]]
+    run_issues: List[str] = []
