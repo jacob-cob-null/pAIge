@@ -20,6 +20,22 @@ except ImportError as e:
 from app.config import settings
 from app.models.filters import VALID_AUGRAPHY_FILTERS
 
+# Guardrails to keep outputs realistic and still machine-readable.
+MAX_VARIABILITY = 0.6
+FILTER_INTENSITY_CAPS = {
+    "BadPhotoCopy": 0.35,
+    "Faxify": 0.30,
+    "DirtyRollers": 0.40,
+    "Folding": 0.35,
+    "Markup": 0.25,
+    "Scribbles": 0.20,
+    "InkBleed": 0.30,
+    "LightingGradient": 0.35,
+    "NoiseTexturize": 0.30,
+    "Geometric": 0.25,
+    "Gamma": 0.25,
+}
+
 def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float], variability: float = 0.5) -> "Image.Image":
     """
     Applies Augraphy augmentations to a PIL Image based on the provided configuration.
@@ -33,6 +49,7 @@ def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]
         image_np = image_np[:, :, ::-1]
         
     augmentations = []
+    safe_variability = max(0.0, min(MAX_VARIABILITY, float(variability)))
     for filter_name, intensity in filter_config.items():
         if filter_name not in VALID_AUGRAPHY_FILTERS:
             logger.warning(f"Filter '{filter_name}' skipped: not in the approved VALID_AUGRAPHY_FILTERS list.")
@@ -51,9 +68,11 @@ def apply_augraphy_filters(image: "Image.Image", filter_config: Dict[str, float]
         if hasattr(augraphy, target_name):
             aug_class = getattr(augraphy, target_name)
             try:
-                # Randomize execution probability scaled by the 'variability' parameter
-                max_intensity = max(0.01, min(1.0, float(intensity)))
-                lower_bound = max_intensity * (1.0 - variability)
+                # Randomize execution probability within conservative readability bounds.
+                configured = max(0.01, min(1.0, float(intensity)))
+                capped = min(configured, FILTER_INTENSITY_CAPS.get(filter_name, 0.45))
+                max_intensity = max(0.01, capped)
+                lower_bound = max_intensity * (1.0 - safe_variability)
                 variation_p = random.uniform(lower_bound, max_intensity)
                 aug_instance = aug_class(p=variation_p)
                 augmentations.append(aug_instance)

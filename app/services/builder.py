@@ -77,6 +77,10 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
     # We will assume native reportlab coords for now, but in reality 
     # we might need y = filled_layout.height - el.y
     
+    # Prevent vertical overlap by tracking the previously-drawn element bottom
+    prev_bottom_rl = filled_layout.height
+    min_gap = 6  # points of safe spacing between stacked elements
+
     for el in filled_layout.elements:
         el_color = get_color(el.color)
         
@@ -92,26 +96,28 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                 resolved_font = "Helvetica"
                 c.setFont(resolved_font, el.size)
             
-            # Handle text wrapping
+            # Handle text wrapping and compute actual content height so we can
+            # avoid vertical overlaps with following elements.
             text = str(el.value or el.placeholder)  # Fallback to placeholder if value empty
-            
+
             # Make sure we have a width to wrap against
             max_width = getattr(el, 'w', 0)
             if max_width <= 0:
                 max_width = filled_layout.width - el.x - 36
 
             # --- SINGLE-LINE AUTO-SCALE ---
-            # If the element height suggests it holds only one line of text,
-            # shrink the font rather than wrapping (prevents title from spilling
-            # to a second line when the vision model underestimates element width).
             is_single_line = el.h > 0 and el.h <= el.size * 2.2
             full_text_width = c.stringWidth(text, resolved_font, el.size)
+
+            content_height = el.h if el.h and el.h > 0 else (el.size * 1.2)
 
             if is_single_line and full_text_width > max_width:
                 # Binary-shrink font size until text fits, minimum 6pt
                 shrunk_size = el.size
                 while shrunk_size > 6 and c.stringWidth(text, resolved_font, shrunk_size) > max_width:
                     shrunk_size -= 0.5
+                # Use shrunk height as the content height for overlap checks
+                content_height = max(el.h if el.h and el.h > 0 else 0, shrunk_size * 1.2)
                 c.setFont(resolved_font, shrunk_size)
                 y_offset = filled_layout.height - el.y - (shrunk_size * 0.8)
                 line_width = c.stringWidth(text, resolved_font, shrunk_size)
@@ -120,7 +126,16 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                     draw_x = el.x + (el.w - line_width) / 2
                 elif el.alignment == "right":
                     draw_x = el.x + (el.w - line_width)
+                # If this element would overlap the previous one, nudge it down
+                curr_top_rl = filled_layout.height - el.y
+                if curr_top_rl > prev_bottom_rl - min_gap:
+                    new_top_rl = prev_bottom_rl - min_gap
+                    el.y = filled_layout.height - new_top_rl
+                    y_offset = filled_layout.height - el.y - (shrunk_size * 0.8)
+                    curr_top_rl = new_top_rl
                 c.drawString(draw_x, y_offset, text)
+                # Update prev_bottom_rl for next element
+                prev_bottom_rl = curr_top_rl - content_height
                 continue  # skip the wrap loop below
 
             # --- MULTI-LINE WRAP ---
@@ -139,9 +154,18 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
             if current_line:
                 lines.append(current_line)
 
+            # Compute content height and ensure we don't draw past the element box
+            content_height = max(el.h if el.h and el.h > 0 else 0, len(lines) * el.size * 1.2)
+
+            # If this element would overlap the previous one, nudge it down
+            curr_top_rl = filled_layout.height - el.y
+            if curr_top_rl > prev_bottom_rl - min_gap:
+                new_top_rl = prev_bottom_rl - min_gap
+                el.y = filled_layout.height - new_top_rl
+                curr_top_rl = new_top_rl
+
             y_offset = filled_layout.height - el.y - (el.size * 0.8)
-            # The element's bottom boundary in ReportLab coords (y increases downward in manifest,
-            # but decreases in ReportLab). Stop drawing lines below this threshold.
+            # The element's bottom boundary in ReportLab coords (y increases upward in ReportLab).
             min_y_boundary = filled_layout.height - el.y - el.h
 
             for line in lines:
@@ -157,6 +181,9 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
 
                 c.drawString(draw_x, y_offset, line)
                 y_offset -= (el.size * 1.2)
+
+            # Update prev_bottom_rl for next element
+            prev_bottom_rl = curr_top_rl - content_height
         elif el.type.lower() == "line":
             c.setStrokeColor(el_color)
             c.setLineWidth(el.h)
@@ -262,11 +289,23 @@ def build_document(filled_layout: ReportLabLayout) -> bytes:
                         style_cmds.append(('BACKGROUND', (0, i), (-1, i), bg_color))
 
             t.setStyle(TableStyle(style_cmds))
-            
-            # Wrap and draw
+
+            # Wrap to determine actual table height and avoid overlaps
             tw, th = t.wrap(el.w, el.h)
+            content_height = th if th and th > 0 else el.h
+
+            # If the table would overlap the previously drawn element, nudge it down
+            curr_top_rl = filled_layout.height - el.y
+            if curr_top_rl > prev_bottom_rl - min_gap:
+                new_top_rl = prev_bottom_rl - min_gap
+                el.y = filled_layout.height - new_top_rl
+                curr_top_rl = new_top_rl
+
             rl_y = filled_layout.height - el.y - th
             t.drawOn(c, el.x, rl_y)
+
+            # Update prev_bottom_rl for next element
+            prev_bottom_rl = curr_top_rl - content_height
 
         elif el.type.lower() == "logo":
             # Render a generic seal/logo placeholder (two concentric circles).

@@ -112,14 +112,20 @@ Output ONLY a single valid JSON object. No markdown. No explanation. No code fen
 """
 
 AUDITOR_PROMPT = """You are the Auditor. Your job is to fix a broken DocumentManifest JSON.
-You will be provided the invalid JSON and the Pydantic validation errors.
+You will be provided invalid JSON and validation errors.
 
 ### REPAIR GUIDELINES:
-1. If `content_placeholder` is missing, you MUST add it. Base the value on the `content` or `type` (e.g., 'company_logo', 'header_text', 'invoice_date').
-2. If field names like `font_name` or `font_size` are used, rename them to `font` and `size`.
-3. Ensure all coordinates are floats and all required fields (x, y, w, h, type, content_placeholder) are present.
-4. If `dimensions.units` is "normalized", convert all coordinates from 1000x1000 space to 612x792 pt (multiply x/w by 0.612, multiply y/h by 0.792).
-5. Output ONLY the corrected valid JSON, with no explanation or markdown formatting.
+1. If JSON appears truncated (for example it ends mid-property or has unclosed brackets), complete the structure into one valid JSON object.
+2. If `content_placeholder` is missing, you MUST add it based on `content` or `type` (example: `company_logo`, `header_text`, `invoice_date`).
+3. If fields like `font_name` or `font_size` appear, rename them to `font` and `size`.
+4. Ensure required element fields exist and are correctly typed: `type`, `x`, `y`, `w`, `h`, `content_placeholder`.
+5. If `dimensions.units` is `normalized`, convert 1000x1000 coordinates into 612x792 pt (x/w * 0.612, y/h * 0.792).
+6. Keep output concise and syntactically complete; avoid unnecessary expansion.
+
+### OUTPUT RULES:
+- Output ONLY the corrected JSON object.
+- No markdown, no comments, no explanation.
+- Begin with `{` and end with `}`.
 """
 
 FILLER_PROMPT = """You are a Document Content Synthesizer. Your job is to fill in the data for a document using a provided \"Field Bank\".

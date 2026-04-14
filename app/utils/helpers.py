@@ -4,6 +4,30 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+try:
+    from json_repair import repair_json as _repair_json_impl
+except ImportError:
+    _repair_json_impl = None
+
+
+def repair_json(raw: str) -> str:
+    """
+    Repairs malformed JSON strings (including truncation and trailing commas)
+    using json_repair when available.
+    """
+    if not raw:
+        return raw
+
+    if _repair_json_impl is None:
+        return raw
+
+    try:
+        repaired = _repair_json_impl(raw, skip_json_loads=True)
+        return (repaired or raw).strip()
+    except Exception as e:
+        logger.debug("repair_json failed: %s", e)
+        return raw
+
 
 def clean_json_response(raw: str) -> str:
     """
@@ -20,10 +44,18 @@ def clean_json_response(raw: str) -> str:
 
     # If still wrapped (e.g. nested fences), extract the first {...} or [...] block
     match = re.search(r"(\{[\s\S]*\}|\[[\s\S]*\])", stripped)
+    candidate = stripped.strip()
     if match:
-        return match.group(0).strip()
+        candidate = match.group(0).strip()
 
-    return stripped.strip()
+    # If candidate still cannot be parsed, run a JSON repair pass before returning.
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        return repair_json(candidate)
+
+    return candidate
 
 
 def parse_json_safely(raw: str) -> dict:
@@ -55,6 +87,14 @@ def parse_json_safely(raw: str) -> dict:
     if match:
         try:
             return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    # Attempt 4: JSON repair
+    repaired = repair_json(cleaned)
+    if repaired:
+        try:
+            return json.loads(repaired)
         except json.JSONDecodeError:
             pass
 

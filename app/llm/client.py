@@ -23,12 +23,14 @@ def get_llm(mode: str = "online", provider: str = None, model: Optional[str] = N
     providers = {
         "groq": lambda m: ChatGroq(
             model=m or "llama-3.3-70b-versatile",
-            groq_api_key=settings.GROQ_API_KEY
+            groq_api_key=settings.GROQ_API_KEY,
+            max_tokens=8192,
         ),
         "cerebras": lambda m: ChatOpenAI(
             model=m or "llama3.1-70b",
             openai_api_key=settings.CEREBRAS_API_KEY,
-            openai_api_base="https://api.cerebras.ai/v1"
+            openai_api_base="https://api.cerebras.ai/v1",
+            max_tokens=8192,
         )
     }
 

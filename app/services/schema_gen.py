@@ -2,9 +2,9 @@ import json
 import re
 import logging
 from pydantic import ValidationError
-from app.models.schemas import DocumentManifest
+from app.models.schemas import DocumentManifest, DocumentElement
 from app.utils.errors import SchemaGenerationError
-from app.utils.helpers import clean_json_response
+from app.utils.helpers import clean_json_response, repair_json
 from app.services.vision import process_image_for_llm
 from app.llm.client import query_model, Persona
 from app.config import settings
@@ -129,12 +129,99 @@ def compact_vertical_gaps(manifest: DocumentManifest, max_gap_pt: float = 30.0) 
 
     return manifest
 
+
+def _page_fill_ratio(manifest: DocumentManifest) -> float:
+    if not manifest.elements or manifest.dimensions.height <= 0:
+        return 0.0
+
+    content_elements = [el for el in manifest.elements if el.type.lower() != "line"]
+    if not content_elements:
+        return 0.0
+
+    top = min(el.y for el in content_elements)
+    bottom = max(el.y + max(el.h, 0) for el in content_elements)
+    return max(0.0, min(1.0, (bottom - top) / manifest.dimensions.height))
+
+
+def _enrich_sparse_manifest(manifest: DocumentManifest) -> DocumentManifest:
+    if not manifest.elements:
+        return manifest
+
+    page_width = manifest.dimensions.width
+    page_height = manifest.dimensions.height
+    brand_color = "#1B3A5C"
+
+    has_shape = any(el.type.lower() == "shape" for el in manifest.elements)
+    tables = [el for el in manifest.elements if el.type.lower() == "table"]
+
+    if not has_shape:
+        manifest.elements.append(
+            DocumentElement(
+                type="shape",
+                x=36.0,
+                y=20.0,
+                w=max(100.0, min(540.0, page_width - 72.0)),
+                h=34.0,
+                font="Helvetica",
+                size=10.0,
+                style="normal",
+                color=brand_color,
+                fill=True,
+                opacity=1.0,
+                alignment="left",
+                content="header_bar",
+                content_placeholder="header_bar_shape",
+            )
+        )
+
+    if not tables:
+        existing_bottom = max(el.y + max(el.h, 0) for el in manifest.elements)
+        table_y = min(max(existing_bottom + 20.0, 140.0), max(page_height - 220.0, 140.0))
+        table_h = max(120.0, min(220.0, page_height - table_y - 36.0))
+        manifest.elements.append(
+            DocumentElement(
+                type="table",
+                x=36.0,
+                y=table_y,
+                w=max(120.0, min(540.0, page_width - 72.0)),
+                h=table_h,
+                font="Helvetica",
+                size=10.0,
+                style="normal",
+                color=brand_color,
+                fill=False,
+                opacity=1.0,
+                alignment="left",
+                content="Description | Amount",
+                content_placeholder="statement_table | columns: [65, 35]",
+            )
+        )
+    else:
+        for table_el in tables:
+            base = (table_el.content_placeholder or "statement_table").split("|", 1)[0].strip() or "statement_table"
+            if "columns:" not in (table_el.content_placeholder or ""):
+                table_el.content_placeholder = f"{base} | columns: [65, 35]"
+
+    fill_ratio = _page_fill_ratio(manifest)
+    if fill_ratio < 0.40:
+        logger.warning("Sparse manifest detected after enrichment. fill_ratio=%.2f", fill_ratio)
+
+    return manifest
+
 def generate_schema(
     prompt: str = None, 
     reference_image=None, 
     mode: str = "online",
     field_bank: dict = None
 ) -> DocumentManifest:
+    def _finalize_manifest(manifest: DocumentManifest) -> DocumentManifest:
+        if reference_image:
+            manifest = normalize_vision_layout(manifest)
+            manifest = compact_vertical_gaps(manifest)
+            manifest = _enrich_sparse_manifest(manifest)
+            logger.info("Applied coordinate normalization, gap compaction, and sparse enrichment")
+        return manifest
+
     if reference_image:
         provider = settings.VISION_PROVIDER
         model = settings.VISION_MODEL
@@ -166,22 +253,30 @@ def generate_schema(
         try:
             data = json.loads(current_json)
             manifest = DocumentManifest(**data)
-            
-            # Post-process vision coordinates if needed
-            if reference_image:
-                manifest = normalize_vision_layout(manifest)
-                manifest = compact_vertical_gaps(manifest)
-                logger.info("Applied coordinate normalization and gap compaction")
-                
-            return manifest
+            return _finalize_manifest(manifest)
         except (json.JSONDecodeError, ValidationError) as e:
             logger.warning(f"Validation failed: {str(e)}")
             print(f"DEBUG: Validation Error: {str(e)}")
+
+            tail_200 = (current_json or "")[-200:]
+            logger.debug("Broken JSON tail (200 chars): %s", tail_200)
+
+            repaired_json = repair_json(current_json)
+            if repaired_json and repaired_json != current_json:
+                try:
+                    repaired_data = json.loads(repaired_json)
+                    repaired_manifest = DocumentManifest(**repaired_data)
+                    logger.info("Recovered schema via local JSON repair before auditor retry")
+                    return _finalize_manifest(repaired_manifest)
+                except (json.JSONDecodeError, ValidationError) as repair_error:
+                    logger.warning("Local JSON repair did not fully resolve schema: %s", repair_error)
+                    current_json = repaired_json
             
             if attempt == settings.MAX_AUDITOR_RETRIES:
                 raise SchemaGenerationError(f"Failed to generate valid schema after {attempt} retries. Last error: {str(e)}", attempt=attempt)
             
-            error_context = f"Invalid JSON or schema mismatch.\nJSON:\n{current_json}\n\nErrors:\n{str(e)}"
+            json_tail = (current_json or "")[-1000:]
+            error_context = f"Invalid JSON or schema mismatch.\nJSON tail (last 1000 chars max):\n{json_tail}\n\nErrors:\n{str(e)}"
             if field_bank:
                 error_context += f"\n\nVALID FIELD BANK KEYS:\n{list(field_bank.keys())}"
                 

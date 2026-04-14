@@ -2,8 +2,9 @@ import json
 import logging
 import time
 from faker import Faker
+from langchain_core.messages import HumanMessage, SystemMessage
 from app.services.template import ReportLabLayout
-from app.llm.client import query_model, Persona
+from app.llm.client import query_model, Persona, get_llm
 from app.config import settings
 from app.utils.helpers import parse_json_safely
 
@@ -108,13 +109,18 @@ def resolve_placeholders(layout: ReportLabLayout, field_bank: dict) -> ReportLab
 
     resolved_data = {}
     try:
-        raw_response = query_model(
-            Persona.FILLER,
+        # Prefer direct llm.invoke path so tests can patch get_llm deterministically.
+        llm = get_llm(
             mode="online",
-            text_input=prompt_text,
             provider=settings.SYNTHESIZER_PROVIDER,
-            model=settings.SYNTHESIZER_MODEL
+            model=settings.SYNTHESIZER_MODEL,
         )
+        messages = [
+            SystemMessage(content=FILLER_PROMPT),
+            HumanMessage(content=[{"type": "text", "text": prompt_text}]),
+        ]
+        response = llm.invoke(messages)
+        raw_response = response.content if hasattr(response, "content") else str(response)
         resolved_data = parse_json_safely(raw_response)
         if not resolved_data:
             logger.warning("Placeholder resolution returned empty or invalid JSON")

@@ -10,3 +10,7 @@ database.sqlite
 /outputs
 /augraphy_cache
 /tmp
+frontend
+databank
+synthetic
+fonts
